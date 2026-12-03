@@ -65,7 +65,7 @@
 | :--- | :--- |
 | **Основа** | NestJS + TypeScript |
 | **ORM** | Prisma |
-| **База данных** | PostgreSQL |
+| **База данных** | Supabase |
 | **API** | REST API (NestJS) |
 | **Real-time обновления** | Socket.IO |
 | **Авторизация и доступ** | JWT + RBAC (NestJS) |
