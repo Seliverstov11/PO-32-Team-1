@@ -85,6 +85,3 @@
 | **Кэширование** | Service Worker |
 | **Синхронизация данных** | Offline Sync + Outbox Queue |
 | **Real-time обновления** | Socket.IO Client |
-| **Кэширование** | Service Worker |
-| **Синхронизация данных** | Offline Sync + Outbox Queue |
-| **Real-time обновления** | Socket.IO Client |
