@@ -1,9 +1,9 @@
 import { openDB, type DBSchema } from 'idb'
 import type { StateStorage } from 'zustand/middleware'
-import type { SalePayload } from '../types'
+import type { OutboxOp } from '../types'
 
 interface KassaDB extends DBSchema {
-  outbox: { key: string; value: SalePayload }
+  outbox: { key: string; value: OutboxOp }
   state: { key: string; value: string }
 }
 
@@ -26,21 +26,35 @@ export const idbStorage: StateStorage = {
   },
 }
 
-export async function enqueue(sale: SalePayload): Promise<void> {
-  await (await dbPromise).put('outbox', sale)
+export async function enqueue(op: OutboxOp): Promise<void> {
+  await (await dbPromise).put('outbox', op)
 }
 
 export async function pendingCount(): Promise<number> {
   return (await dbPromise).count('outbox')
 }
 
-export async function flushOutbox(send: (sale: SalePayload) => Promise<void>): Promise<string[]> {
+export interface FlushResult {
+  sent: number
+  rejected: OutboxOp[]
+}
+
+export async function flushOutbox(
+  send: (op: OutboxOp) => Promise<void>,
+  canDrop: (op: OutboxOp, error: unknown) => boolean,
+): Promise<FlushResult> {
   const db = await dbPromise
-  const sent: string[] = []
-  for (const sale of await db.getAll('outbox')) {
-    await send(sale)
-    await db.delete('outbox', sale.idempotencyKey)
-    sent.push(sale.idempotencyKey)
+  const ops = (await db.getAll('outbox')).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  const result: FlushResult = { sent: 0, rejected: [] }
+  for (const op of ops) {
+    try {
+      await send(op)
+      result.sent++
+    } catch (e) {
+      if (!canDrop(op, e)) throw e
+      result.rejected.push(op)
+    }
+    await db.delete('outbox', op.idempotencyKey)
   }
-  return sent
+  return result
 }

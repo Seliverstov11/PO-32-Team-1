@@ -10,15 +10,18 @@ export function App() {
   const setBrowserOnline = useStore((s) => s.setBrowserOnline)
   const refreshQueue = useStore((s) => s.refreshQueue)
   const loadMenu = useStore((s) => s.loadMenu)
+  const loadKitchen = useStore((s) => s.loadKitchen)
   const applyStock = useStore((s) => s.applyStock)
+  const applyDish = useStore((s) => s.applyDish)
+  const applyKitchen = useStore((s) => s.applyKitchen)
 
   useEffect(() => {
     const ready = useStore.persist.hasHydrated()
       ? Promise.resolve()
       : new Promise<void>((resolve) => useStore.persist.onFinishHydration(() => resolve()))
-    void ready.then(loadMenu)
+    void ready.then(() => Promise.all([loadMenu(), loadKitchen()]))
     void refreshQueue()
-  }, [loadMenu, refreshQueue])
+  }, [loadMenu, loadKitchen, refreshQueue])
 
   useEffect(() => {
     const on = () => setBrowserOnline(true)
@@ -31,7 +34,10 @@ export function App() {
     }
   }, [setBrowserOnline])
 
-  useEffect(() => connectRealtime(applyStock), [applyStock])
+  useEffect(
+    () => connectRealtime({ onStock: applyStock, onDish: applyDish, onKitchen: applyKitchen }),
+    [applyStock, applyDish, applyKitchen],
+  )
 
   return (
     <ErrorBoundary>

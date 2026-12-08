@@ -2,6 +2,8 @@ import type { Dish, StockState } from '../types'
 
 export const LOW_STOCK = 4
 
+export const RESTOCK_BATCH = 10
+
 export function money(n: number): string {
   return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' ₸'
 }
@@ -16,7 +18,20 @@ export function plural(n: number, forms: [string, string, string]): string {
 }
 
 export function stockState(d: Dish): StockState {
-  if (d.stock <= 0) return 'stop'
+  if (!d.available || d.stock <= 0) return 'stop'
   if (d.stock <= LOW_STOCK) return 'low'
   return 'ok'
+}
+
+export function normalizeDish(d: Partial<Dish> & Pick<Dish, 'id'>): Dish {
+  return {
+    category: 'Горячее',
+    name: '',
+    description: '',
+    price: 0,
+    stock: 0,
+    ...d,
+    sold: d.sold ?? 0,
+    available: d.available ?? true,
+  }
 }

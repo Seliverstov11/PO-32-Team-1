@@ -1,4 +1,4 @@
-import type { Dish, SalePayload } from '../types'
+import type { AvailabilityOp, CatalogDish, Dish, KitchenOverview, RestockOp, SalePayload } from '../types'
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
@@ -38,6 +38,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
+export function isRejected(e: unknown): boolean {
+  return (
+    e instanceof ApiError &&
+    e.status !== undefined &&
+    e.status >= 400 &&
+    e.status < 500 &&
+    ![401, 403, 408, 429].includes(e.status)
+  )
+}
+
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) return e.message
   if (e instanceof Error && e.message) return e.message
@@ -51,5 +61,24 @@ export const api = {
       method: 'POST',
       headers: { 'Idempotency-Key': sale.idempotencyKey },
       body: JSON.stringify(sale),
+    }),
+  getKitchen: () => request<KitchenOverview>('/kitchen/overview'),
+  getCatalog: () => request<CatalogDish[]>('/dishes/catalog'),
+  restock: (op: RestockOp) =>
+    request<void>(`/dishes/${op.dishId}/restock`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': op.idempotencyKey },
+      body: JSON.stringify({ amount: op.amount, createdAt: op.createdAt }),
+    }),
+  setAvailability: (op: AvailabilityOp) =>
+    request<void>(`/dishes/${op.dishId}/availability`, {
+      method: 'PATCH',
+      headers: { 'Idempotency-Key': op.idempotencyKey },
+      body: JSON.stringify({ available: op.available, createdAt: op.createdAt }),
+    }),
+  addToMenu: (dishId: number, stock: number) =>
+    request<Dish>('/menu/today', {
+      method: 'POST',
+      body: JSON.stringify({ dishId, stock }),
     }),
 }
