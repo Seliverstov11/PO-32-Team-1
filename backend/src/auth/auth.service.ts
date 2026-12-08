@@ -1,0 +1,47 @@
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common'
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
+import { PrismaService } from '../prisma/prisma.service'
+import { DEV_PROFILE_ID, type AuthUser, type RoleName } from './roles'
+
+@Injectable()
+export class AuthService {
+  private readonly issuer = (process.env.SUPABASE_URL ?? '').replace(/\/$/, '') + '/auth/v1'
+  private readonly secret = process.env.SUPABASE_JWT_SECRET
+    ? new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET)
+    : null
+  private jwks: JWTVerifyGetKey | null = null
+  readonly devMode = process.env.AUTH_DISABLED === 'true' && process.env.NODE_ENV !== 'production'
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  async authenticate(token: string | undefined): Promise<AuthUser> {
+    if (!token) {
+      if (this.devMode) return this.loadProfile(DEV_PROFILE_ID)
+      throw new UnauthorizedException('Нужна авторизация')
+    }
+    let sub: string | undefined
+    try {
+      const options = { issuer: this.issuer, audience: 'authenticated' }
+      const { payload } = this.secret
+        ? await jwtVerify(token, this.secret, options)
+        : await jwtVerify(token, this.keys(), options)
+      sub = payload.sub
+    } catch {
+      throw new UnauthorizedException('Недействительный токен')
+    }
+    if (!sub) throw new UnauthorizedException('Недействительный токен')
+    return this.loadProfile(sub)
+  }
+
+  private keys(): JWTVerifyGetKey {
+    this.jwks ??= createRemoteJWKSet(new URL(this.issuer + '/.well-known/jwks.json'))
+    return this.jwks
+  }
+
+  private async loadProfile(id: string): Promise<AuthUser> {
+    const profile = await this.prisma.profile.findUnique({ where: { id }, include: { role: true } })
+    if (!profile) throw new ForbiddenException('Профиль сотрудника не найден')
+    if (!profile.isActive) throw new ForbiddenException('Учётная запись отключена')
+    return { id: profile.id, fullName: profile.fullName, role: profile.role.name as RoleName }
+  }
+}
