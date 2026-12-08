@@ -1,12 +1,14 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Header } from './components/Header'
 import { Toast } from './components/Toast'
 import { connectRealtime } from './lib/realtime'
+import { SCREENS, screenFromHash } from './screens'
 import { Pos } from './screens/Pos'
 import { useStore } from './store/useStore'
 
 export function App() {
+  const [screen, setScreen] = useState(screenFromHash)
   const setBrowserOnline = useStore((s) => s.setBrowserOnline)
   const refreshQueue = useStore((s) => s.refreshQueue)
   const loadMenu = useStore((s) => s.loadMenu)
@@ -24,6 +26,15 @@ export function App() {
   }, [loadMenu, loadKitchen, refreshQueue])
 
   useEffect(() => {
+    const onHash = () => {
+      setScreen(screenFromHash())
+      scrollTo(0, 0)
+    }
+    addEventListener('hashchange', onHash)
+    return () => removeEventListener('hashchange', onHash)
+  }, [])
+
+  useEffect(() => {
     const on = () => setBrowserOnline(true)
     const off = () => setBrowserOnline(false)
     addEventListener('online', on)
@@ -39,12 +50,14 @@ export function App() {
     [applyStock, applyDish, applyKitchen],
   )
 
+  const View = SCREENS.find((s) => s.id === screen)?.view ?? Pos
+
   return (
     <ErrorBoundary>
       <div className="app">
-        <Header />
+        <Header screen={screen} />
         <main>
-          <Pos />
+          <View />
         </main>
       </div>
       <Toast />
