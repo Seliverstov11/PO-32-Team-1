@@ -1,11 +1,10 @@
 import 'dotenv/config'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '../src/generated/prisma/client'
-import { DEV_PROFILE_ID } from '../src/auth/roles'
 import { businessDate, dateColumn, localDateTime } from '../src/common/time'
 
 const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DIRECT_URL ?? process.env.DATABASE_URL }),
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
 })
 
 const ROLES = [
@@ -39,12 +38,6 @@ async function main() {
   for (const r of ROLES) {
     await prisma.role.upsert({ where: { name: r.name }, create: r, update: { description: r.description } })
   }
-  const manager = await prisma.role.findUniqueOrThrow({ where: { name: 'manager' } })
-  await prisma.profile.upsert({
-    where: { id: DEV_PROFILE_ID },
-    create: { id: DEV_PROFILE_ID, fullName: 'Тестовый менеджер', roleId: manager.id },
-    update: {},
-  })
 
   const categories = new Map<string, string>()
   for (const [i, name] of CATEGORIES.entries()) {

@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common'
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
 import { PrismaService } from '../prisma/prisma.service'
-import { DEV_PROFILE_ID, type AuthUser, type RoleName } from './roles'
+import type { AuthUser, RoleName } from './roles'
 
 @Injectable()
 export class AuthService {
@@ -16,7 +16,7 @@ export class AuthService {
 
   async authenticate(token: string | undefined): Promise<AuthUser> {
     if (!token) {
-      if (this.devMode) return this.loadProfile(DEV_PROFILE_ID)
+      if (this.devMode) return { id: null, fullName: 'Разработчик', role: 'manager' }
       throw new UnauthorizedException('Нужна авторизация')
     }
     let sub: string | undefined

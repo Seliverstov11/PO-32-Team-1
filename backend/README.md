@@ -10,8 +10,9 @@ NestJS + Prisma 7 + Supabase PostgreSQL. Сейчас: схема БД и API э
 cd backend
 npm install
 cp .env.example .env      # заполнить строки подключения Supabase
-npx prisma migrate deploy # создать таблицы
-npm run db:seed           # роли, тестовый менеджер, блюда, меню на сегодня
+npx prisma migrate resolve --applied 0_init  # только если базовые таблицы уже созданы вручную
+npx prisma migrate deploy
+npm run db:seed           # роли, блюда, меню на сегодня
 npm run start:dev
 ```
 
@@ -25,11 +26,12 @@ npm run start:dev
 | `SUPABASE_JWT_SECRET` | только для старых проектов с HS256 |
 | `CORS_ORIGIN` | адреса фронтенда через запятую |
 | `BUSINESS_TIMEZONE` | часовой пояс смены, по умолчанию `Asia/Almaty` |
-| `AUTH_DISABLED` | `true` — запросы без токена идут от тестового менеджера (вне production) |
+| `DB_POOL_MAX` | размер пула: 5 для Supabase, 1 для `prisma dev` |
+| `AUTH_DISABLED` | `true` — запросы без токена идут от имени менеджера (без профиля) (вне production) |
 
 ## База данных
 
-`roles`, `profiles` (id = пользователь Supabase Auth), `categories`, `dishes` (`available_quantity`, `is_available` — стоп-лист, `is_active` — каталог), `sales`, `order_items` (историческое название и цена), `menu_days` + `menu_items` (меню на дату, план порций), `break_plans` + `recommendations` (план перемены), `kitchen_operations` (журнал и идемпотентность операций кухни), `settings` (порог «мало» и партия по умолчанию). Деньги — `NUMERIC`, количества — целые с `CHECK >= 0`.
+Базовые таблицы (`0_init`) созданы в Supabase вручную, миграция кухни их только дополняет. `roles`, `profiles` (id = пользователь Supabase Auth, FK на `auth.users`), `categories`, `dishes` (`available_quantity`, `is_available` — стоп-лист, `is_active` — каталог), `sales`, `order_items` (историческое название и цена), `menu_days` + `menu_items` (меню на дату, план порций), `break_plans` + `recommendations` (план перемены), `kitchen_operations` (журнал и идемпотентность операций кухни), `settings` (порог «мало» и партия по умолчанию). Деньги — `NUMERIC`, количества — целые с `CHECK >= 0`, на всех таблицах включён RLS (сервер ходит в БД напрямую).
 
 ## API кухни
 

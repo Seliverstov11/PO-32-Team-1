@@ -63,7 +63,7 @@ export class KitchenService {
       where: { dishId: { in: dishIds }, sale: { status: 'completed', createdAt: { gte: start, lt: end } } },
       _sum: { quantity: true },
     })
-    return new Map(rows.map((r) => [r.dishId, r._sum.quantity ?? 0]))
+    return new Map(rows.map((r) => [r.dishId ?? '', r._sum.quantity ?? 0]))
   }
 
   async todayMenu(): Promise<DishView[]> {

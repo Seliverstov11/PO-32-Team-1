@@ -14,7 +14,7 @@ async function bootstrap() {
   await app.listen(port)
   Logger.log(`API: http://localhost:${port}`, 'Bootstrap')
   if (process.env.AUTH_DISABLED === 'true' && process.env.NODE_ENV !== 'production') {
-    Logger.warn('AUTH_DISABLED: запросы без токена выполняются от тестового менеджера', 'Bootstrap')
+    Logger.warn('AUTH_DISABLED: запросы без токена выполняются от имени менеджера', 'Bootstrap')
   }
 }
 
