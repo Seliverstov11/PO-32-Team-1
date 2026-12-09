@@ -17,3 +17,6 @@ export const Public = () => SetMetadata(PUBLIC_KEY, true)
 export const KITCHEN_VIEW: RoleName[] = ['cook', 'manager']
 export const KITCHEN_EDIT: RoleName[] = ['cook', 'manager']
 export const MENU_READ: RoleName[] = ['cashier', 'cook', 'manager']
+export const SALES_CREATE: RoleName[] = ['cashier', 'manager']
+export const SALES_VIEW: RoleName[] = ['cashier', 'manager']
+export const SALES_CANCEL: RoleName[] = ['cashier', 'manager']

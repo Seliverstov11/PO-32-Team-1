@@ -27,6 +27,7 @@ model Profile {
   updatedAt         DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   role              Role               @relation(fields: [roleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   sales             Sale[]
+  cancelledSales    Sale[]             @relation("SaleCancelledBy")
   menuItems         MenuItem[]
   kitchenOperations KitchenOperation[]
 
@@ -71,7 +72,8 @@ model Dish {
 
 model Sale {
   id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  cashierId      String      @map("cashier_id") @db.Uuid
+  number         Int         @unique @default(autoincrement())
+  cashierId      String?     @map("cashier_id") @db.Uuid
   totalAmount    Decimal     @default(0) @map("total_amount") @db.Decimal
   paymentMethod  String      @map("payment_method") @db.VarChar
   receivedAmount Decimal?    @map("received_amount") @db.Decimal
@@ -79,10 +81,17 @@ model Sale {
   status         String      @default("completed") @db.VarChar
   idempotencyKey String?     @unique @map("idempotency_key") @db.Uuid
   createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  syncedAt       DateTime    @default(now()) @map("synced_at") @db.Timestamptz(6)
+  cancelledAt    DateTime?   @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById  String?     @map("cancelled_by") @db.Uuid
+  cancelReason   String?     @map("cancel_reason")
+  cancelKey      String?     @unique @map("cancel_key") @db.Uuid
   updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  cashier        Profile     @relation(fields: [cashierId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  cashier        Profile?    @relation(fields: [cashierId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  cancelledBy    Profile?    @relation("SaleCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull, onUpdate: NoAction)
   items          OrderItem[]
 
+  @@index([createdAt])
   @@map("sales")
 }
 
@@ -98,6 +107,7 @@ model OrderItem {
   sale      Sale     @relation(fields: [saleId], references: [id], onDelete: Restrict, onUpdate: NoAction)
   dish      Dish?    @relation(fields: [dishId], references: [id], onUpdate: NoAction)
 
+  @@index([saleId])
   @@map("order_items")
 }
 

@@ -4,6 +4,7 @@ import { Public } from './auth/roles'
 import { KitchenModule } from './kitchen/kitchen.module'
 import { PrismaModule } from './prisma/prisma.module'
 import { RealtimeModule } from './realtime/realtime.module'
+import { SalesModule } from './sales/sales.module'
 import { SettingsModule } from './settings/settings.module'
 
 @Controller('health')
@@ -16,7 +17,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [PrismaModule, AuthModule, SettingsModule, RealtimeModule, KitchenModule],
+  imports: [PrismaModule, AuthModule, SettingsModule, RealtimeModule, KitchenModule, SalesModule],
   controllers: [HealthController],
 })
 export class AppModule {}
