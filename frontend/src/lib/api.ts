@@ -1,4 +1,15 @@
-import type { AvailabilityOp, CatalogDish, Dish, KitchenOverview, RestockOp, SalePayload } from '../types'
+import type {
+  AvailabilityOp,
+  CancelOp,
+  CatalogDish,
+  Dish,
+  JournalFilter,
+  KitchenOverview,
+  RestockOp,
+  SaleDetail,
+  SalePayload,
+  SalesPage,
+} from '../types'
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
@@ -18,9 +29,20 @@ function messageForStatus(status: number): string {
   if (status === 400 || status === 422) return 'Сервер отклонил данные. Проверьте заказ'
   if (status === 401 || status === 403) return 'Нет доступа. Войдите заново'
   if (status === 404) return 'Не найдено на сервере'
-  if (status === 409) return 'Конфликт данных: обновите меню'
+  if (status === 409) return 'Конфликт данных: обновите данные'
   if (status >= 500) return 'Ошибка сервера. Попробуйте позже'
   return `Ошибка запроса (${status})`
+}
+
+async function serverMessage(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { message?: unknown }
+    if (res.status === 409 && typeof body.message === 'string') return body.message
+    if (res.status === 403 && typeof body.message === 'string' && body.message !== 'Недостаточно прав') return body.message
+  } catch {
+    return messageForStatus(res.status)
+  }
+  return messageForStatus(res.status)
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -33,7 +55,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError('Нет связи с сервером')
   }
-  if (!res.ok) throw new ApiError(messageForStatus(res.status), res.status)
+  if (!res.ok) throw new ApiError(await serverMessage(res), res.status)
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }
@@ -57,10 +79,22 @@ export function errorMessage(e: unknown): string {
 export const api = {
   getDishes: () => request<Dish[]>('/dishes'),
   createSale: (sale: SalePayload) =>
-    request<void>('/sales', {
+    request<SaleDetail>('/sales', {
       method: 'POST',
       headers: { 'Idempotency-Key': sale.idempotencyKey },
       body: JSON.stringify(sale),
+    }),
+  getSales: (params: { date: string; method: JournalFilter; cursor?: number | null }) => {
+    const q = new URLSearchParams({ date: params.date, method: params.method })
+    if (params.cursor) q.set('cursor', String(params.cursor))
+    return request<SalesPage>('/sales?' + q.toString())
+  },
+  getSale: (idOrKey: string) => request<SaleDetail>(`/sales/${idOrKey}`),
+  cancelSale: (op: CancelOp) =>
+    request<SaleDetail>(`/sales/${op.saleKey}/cancel`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': op.idempotencyKey },
+      body: JSON.stringify({ reason: op.reason, createdAt: op.createdAt }),
     }),
   getKitchen: () => request<KitchenOverview>('/kitchen/overview'),
   getCatalog: () => request<CatalogDish[]>('/dishes/catalog'),

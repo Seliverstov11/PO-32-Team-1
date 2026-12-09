@@ -16,6 +16,8 @@ export function App() {
   const applyStock = useStore((s) => s.applyStock)
   const applyDish = useStore((s) => s.applyDish)
   const applyKitchen = useStore((s) => s.applyKitchen)
+  const applySale = useStore((s) => s.applySale)
+  const loadJournal = useStore((s) => s.loadJournal)
 
   useEffect(() => {
     const ready = useStore.persist.hasHydrated()
@@ -46,8 +48,19 @@ export function App() {
   }, [setBrowserOnline])
 
   useEffect(
-    () => connectRealtime({ onStock: applyStock, onDish: applyDish, onKitchen: applyKitchen }),
-    [applyStock, applyDish, applyKitchen],
+    () =>
+      connectRealtime({
+        onStock: applyStock,
+        onDish: applyDish,
+        onKitchen: applyKitchen,
+        onSale: applySale,
+        onReconnect: () => {
+          void loadMenu()
+          void loadKitchen()
+          if (useStore.getState().journalStatus !== 'idle') void loadJournal()
+        },
+      }),
+    [applyStock, applyDish, applyKitchen, applySale, loadMenu, loadKitchen, loadJournal],
   )
 
   const View = SCREENS.find((s) => s.id === screen)?.view ?? Pos

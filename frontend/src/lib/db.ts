@@ -34,9 +34,14 @@ export async function pendingCount(): Promise<number> {
   return (await dbPromise).count('outbox')
 }
 
+export interface Rejected {
+  op: OutboxOp
+  error: unknown
+}
+
 export interface FlushResult {
   sent: number
-  rejected: OutboxOp[]
+  rejected: Rejected[]
 }
 
 export async function flushOutbox(
@@ -52,7 +57,7 @@ export async function flushOutbox(
       result.sent++
     } catch (e) {
       if (!canDrop(op, e)) throw e
-      result.rejected.push(op)
+      result.rejected.push({ op, error: e })
     }
     await db.delete('outbox', op.idempotencyKey)
   }

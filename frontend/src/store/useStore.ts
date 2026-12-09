@@ -1,20 +1,24 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { DEMO_CATALOG, DEMO_DISHES, DEMO_KITCHEN } from '../data/seed'
-import { api, errorMessage, hasApi, isRejected } from '../lib/api'
-import { enqueue, flushOutbox, idbStorage, pendingCount } from '../lib/db'
-import { money, normalizeDish, RESTOCK_BATCH, stockState } from '../lib/format'
-import type { StockUpdate } from '../lib/realtime'
+import { DEMO_CATALOG, DEMO_DISHES, DEMO_KITCHEN, DEMO_SESSION } from '../data/seed'
+import { api, ApiError, errorMessage, hasApi, isRejected } from '../lib/api'
+import { enqueue, flushOutbox, idbStorage, pendingCount, type Rejected } from '../lib/db'
+import { businessDate, money, normalizeDish, RESTOCK_BATCH, saleLabel, stockState, summarize } from '../lib/format'
+import type { ServerSale, StockUpdate } from '../lib/realtime'
 import type {
+  CancelOp,
   CartLine,
   CatalogDish,
   Dish,
   KitchenOp,
+  JournalFilter,
   KitchenOverview,
   LoadStatus,
   OutboxOp,
   PayMethod,
+  SaleDetail,
   SalePayload,
+  SaleSummary,
   ToastKind,
 } from '../types'
 
@@ -50,6 +54,15 @@ interface KassaState {
   syncing: boolean
   queue: number
   toast: Toast | null
+  journal: SaleSummary[]
+  journalDate: string
+  journalCounts: Record<JournalFilter, number>
+  journalFilter: JournalFilter
+  journalCursor: number | null
+  journalStatus: LoadStatus
+  journalError: string | null
+  journalMore: boolean
+  localSales: SaleDetail[]
 
   notify: (text: string, kind?: ToastKind) => void
   loadMenu: () => Promise<void>
@@ -71,6 +84,54 @@ interface KassaState {
   toggleForcedOffline: () => void
   refreshQueue: () => Promise<void>
   sync: () => Promise<SyncResult>
+  loadJournal: () => Promise<void>
+  loadMoreJournal: () => Promise<void>
+  setJournalFilter: (filter: JournalFilter) => void
+  getSale: (sale: SaleSummary) => Promise<SaleDetail>
+  cancelSale: (sale: SaleSummary, reason: string) => Promise<boolean>
+  applySale: (sale: ServerSale | SaleDetail) => void
+}
+
+const NO_COUNTS: Record<JournalFilter, number> = { all: 0, cash: 0, kaspi: 0 }
+
+const LOCAL_SALES_LIMIT = 300
+
+const OFFLINE_GAP_MS = 60_000
+
+export const matchesFilter = (sale: SaleSummary, filter: JournalFilter) =>
+  filter === 'all' || sale.paymentMethod === filter
+
+const isToday = (sale: Pick<SaleSummary, 'createdAt'>) => businessDate(new Date(sale.createdAt)) === businessDate()
+
+const queuedSales = (s: Pick<KassaState, 'journal' | 'localSales'>) =>
+  s.localSales.filter(
+    (l) =>
+      (!hasApi || l.sync === 'queued') && isToday(l) && !s.journal.some((j) => j.idempotencyKey === l.idempotencyKey),
+  )
+
+export const journalRows = (s: Pick<KassaState, 'journal' | 'localSales' | 'journalFilter'>): SaleSummary[] =>
+  [...queuedSales(s), ...s.journal]
+    .filter((x) => matchesFilter(x, s.journalFilter))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+
+export const journalCounts = (
+  s: Pick<KassaState, 'journal' | 'localSales' | 'journalCounts'>,
+): Record<JournalFilter, number> => {
+  const queued = queuedSales(s)
+  return {
+    all: s.journalCounts.all + queued.length,
+    cash: s.journalCounts.cash + queued.filter((q) => q.paymentMethod === 'cash').length,
+    kaspi: s.journalCounts.kaspi + queued.filter((q) => q.paymentMethod === 'kaspi').length,
+  }
+}
+
+function fromServer(sale: ServerSale | SaleDetail): SaleSummary {
+  return { ...sale, idempotencyKey: sale.idempotencyKey ?? sale.id, sync: 'synced', cancelQueued: false }
+}
+
+function mergeSale<T extends SaleSummary>(current: T, next: SaleSummary): T {
+  if (current.cancelQueued && next.status === 'completed') return { ...current, number: next.number, sync: next.sync }
+  return { ...current, ...next }
 }
 
 export const isOnline = (s: Pick<KassaState, 'browserOnline' | 'forcedOffline'>) => s.browserOnline && !s.forcedOffline
@@ -80,15 +141,11 @@ export const findDish = (s: Pick<KassaState, 'dishes'>, id: number) => s.dishes.
 export const cartTotal = (s: Pick<KassaState, 'dishes' | 'cart'>) =>
   s.cart.reduce((sum, l) => sum + (findDish(s, l.id)?.price ?? 0) * l.qty, 0)
 
-function sendOp(op: OutboxOp): Promise<void> {
-  if (!hasApi) return Promise.resolve()
-  if (op.kind === 'restock') return api.restock(op)
-  if (op.kind === 'availability') return api.setAvailability(op)
-  const { idempotencyKey, paymentMethod, receivedAmount, items, createdAt } = op
-  return api.createSale({ idempotencyKey, paymentMethod, receivedAmount, items, createdAt })
+const canDrop = (op: OutboxOp, e: unknown) => {
+  if (op.kind === 'restock' || op.kind === 'availability') return isRejected(e)
+  if (op.kind === 'cancel') return isRejected(e) || (e instanceof ApiError && e.status === 403)
+  return false
 }
-
-const canDrop = (op: OutboxOp, e: unknown) => (op.kind === 'restock' || op.kind === 'availability') && isRejected(e)
 
 let running: Promise<SyncResult> | null = null
 
@@ -97,6 +154,50 @@ export const useStore = create<KassaState>()(
     (set, get) => {
       const patchDish = (id: number, patch: (d: Dish) => Partial<Dish>) =>
         set((s) => ({ dishes: s.dishes.map((d) => (d.id === id ? { ...d, ...patch(d) } : d)) }))
+
+      const patchSale = (key: string, patch: Partial<SaleDetail>) =>
+        set((s) => ({
+          journal: s.journal.map((j) => (j.idempotencyKey === key ? { ...j, ...patch } : j)),
+          localSales: s.localSales.map((l) => (l.idempotencyKey === key ? { ...l, ...patch } : l)),
+        }))
+
+      const sendOp = async (op: OutboxOp): Promise<void> => {
+        if (op.kind === 'restock') {
+          if (hasApi) await api.restock(op)
+          return
+        }
+        if (op.kind === 'availability') {
+          if (hasApi) await api.setAvailability(op)
+          return
+        }
+        if (op.kind === 'cancel') {
+          if (hasApi) get().applySale(await api.cancelSale(op))
+          else patchSale(op.saleKey, { cancelQueued: false })
+          return
+        }
+        const { idempotencyKey, paymentMethod, receivedAmount, items, createdAt } = op
+        const offline = Date.now() - new Date(createdAt).getTime() > OFFLINE_GAP_MS
+        if (hasApi) {
+          const sale = await api.createSale({ idempotencyKey, paymentMethod, receivedAmount, items, createdAt })
+          if (sale) {
+            get().applySale(sale)
+            return
+          }
+        }
+        patchSale(idempotencyKey, { sync: 'synced', offline })
+      }
+
+      const reportRejected = (rejected: Rejected[]) => {
+        const cancels = rejected.filter((r) => r.op.kind === 'cancel')
+        if (cancels.length) {
+          get().notify('Отмена чека не принята: ' + errorMessage(cancels[0].error), 'error')
+          void get().loadJournal()
+        }
+        if (cancels.length < rejected.length) {
+          get().notify('Сервер отклонил изменения кухни, данные обновлены', 'error')
+          void get().loadMenu()
+        }
+      }
 
       const deliver = async (): Promise<{ note: string; ok: boolean }> => {
         if (!isOnline(get())) {
@@ -123,21 +224,18 @@ export const useStore = create<KassaState>()(
         set({ syncing: true })
         let sent = 0
         let failed = false
-        let rejected = 0
+        let rejected: Rejected[] = []
         try {
           const result = await flushOutbox(sendOp, canDrop)
           sent = result.sent
-          rejected = result.rejected.length
+          rejected = result.rejected
         } catch {
           failed = true
         }
         set({ syncing: false })
         await get().refreshQueue()
-        if (rejected) {
-          get().notify('Сервер отклонил изменения кухни, данные обновлены', 'error')
-          void get().loadMenu()
-        }
-        return { sent, failed, rejected }
+        if (rejected.length) reportRejected(rejected)
+        return { sent, failed, rejected: rejected.length }
       }
 
       return {
@@ -160,6 +258,15 @@ export const useStore = create<KassaState>()(
         syncing: false,
         queue: 0,
         toast: null,
+        journal: [],
+        journalDate: businessDate(),
+        journalCounts: NO_COUNTS,
+        journalFilter: 'all',
+        journalCursor: null,
+        journalStatus: 'idle',
+        journalError: null,
+        journalMore: false,
+        localSales: [],
 
         notify: (text, kind = 'info') => set({ toast: { text, kind, key: Date.now() } }),
 
@@ -253,13 +360,18 @@ export const useStore = create<KassaState>()(
             return
           }
           set({ paying: true })
+          const createdAt = new Date().toISOString()
           const sale: SalePayload = {
             idempotencyKey: crypto.randomUUID(),
             paymentMethod: s.method,
             receivedAmount: s.method === 'cash' ? s.received : total,
             items: s.cart.map((l) => ({ dishId: l.id, quantity: l.qty })),
-            createdAt: new Date().toISOString(),
+            createdAt,
           }
+          const lines = s.cart.flatMap((l) => {
+            const d = findDish(s, l.id)
+            return d ? [{ dishId: d.id, name: d.name, quantity: l.qty, unitPrice: d.price, lineTotal: d.price * l.qty }] : []
+          })
           try {
             await enqueue({ kind: 'sale', ...sale })
           } catch (e) {
@@ -268,7 +380,31 @@ export const useStore = create<KassaState>()(
             return
           }
           const change = s.method === 'cash' ? s.received - total : 0
+          const local: SaleDetail = {
+            id: sale.idempotencyKey,
+            number: null,
+            idempotencyKey: sale.idempotencyKey,
+            createdAt,
+            summary: summarize(lines),
+            positions: lines.length,
+            portions: lines.reduce((n, l) => n + l.quantity, 0),
+            paymentMethod: s.method,
+            total,
+            status: 'completed',
+            sync: 'queued',
+            offline: false,
+            cashier: DEMO_SESSION.user,
+            lines,
+            subtotal: total,
+            receivedAmount: s.method === 'cash' ? s.received : null,
+            changeAmount: change,
+            cancellation: null,
+          }
           set({
+            localSales: [
+              local,
+              ...s.localSales.filter((l) => l.sync === 'queued' || isToday(l)).slice(0, LOCAL_SALES_LIMIT - 1),
+            ],
             dishes: s.dishes.map((d) => {
               const line = s.cart.find((l) => l.id === d.id)
               return line ? { ...d, stock: d.stock - line.qty, sold: d.sold + line.qty } : d
@@ -385,6 +521,123 @@ export const useStore = create<KassaState>()(
           set({ queue: await pendingCount() })
         },
 
+        loadJournal: async () => {
+          const filter = get().journalFilter
+          const date = businessDate()
+          if (get().journalDate !== date) {
+            set({ journal: [], journalCounts: NO_COUNTS, journalCursor: null, journalDate: date })
+          }
+          if (!hasApi) {
+            set({ journalStatus: 'ready', journalError: null })
+            return
+          }
+          set({ journalStatus: 'loading', journalError: null })
+          try {
+            const page = await api.getSales({ date, method: filter })
+            if (get().journalFilter !== filter) return
+            set({
+              journal: page.items.map(fromServer),
+              journalCounts: page.counts,
+              journalCursor: page.nextCursor,
+              journalDate: date,
+              journalStatus: 'ready',
+            })
+          } catch (e) {
+            if (get().journalFilter !== filter) return
+            if (get().journal.length || get().localSales.some(isToday)) {
+              set({ journalStatus: 'ready' })
+              get().notify('Журнал из сохранённой копии: ' + errorMessage(e), 'error')
+            } else {
+              set({ journalStatus: 'error', journalError: errorMessage(e) })
+            }
+          }
+        },
+
+        loadMoreJournal: async () => {
+          const s = get()
+          if (!hasApi || s.journalMore || !s.journalCursor) return
+          const filter = s.journalFilter
+          set({ journalMore: true })
+          try {
+            const page = await api.getSales({ date: s.journalDate, method: filter, cursor: s.journalCursor })
+            if (get().journalFilter !== filter) return
+            set((st) => ({
+              journal: [...st.journal, ...page.items.map(fromServer).filter((x) => !st.journal.some((j) => j.id === x.id))],
+              journalCounts: page.counts,
+              journalCursor: page.nextCursor,
+            }))
+          } catch (e) {
+            get().notify('Не удалось загрузить чеки: ' + errorMessage(e), 'error')
+          } finally {
+            set({ journalMore: false })
+          }
+        },
+
+        setJournalFilter: (journalFilter) => {
+          if (get().journalFilter === journalFilter) return
+          set({ journalFilter, journalCursor: null })
+          void get().loadJournal()
+        },
+
+        getSale: async (sale) => {
+          const local = get().localSales.find((l) => l.idempotencyKey === sale.idempotencyKey)
+          if (local && (!hasApi || local.sync === 'queued')) return local
+          try {
+            const detail: SaleDetail = { ...(await api.getSale(sale.id)), sync: 'synced' }
+            detail.idempotencyKey ??= detail.id
+            if (!sale.cancelQueued) return detail
+            const pending = (sale as Partial<SaleDetail>).cancellation ?? detail.cancellation
+            return { ...detail, status: 'cancelled', cancelQueued: true, cancellation: pending }
+          } catch (e) {
+            if (local) return mergeSale(local, sale)
+            throw e
+          }
+        },
+
+        cancelSale: async (sale, reason) => {
+          if (sale.status === 'cancelled' || sale.cancelQueued) return false
+          const op: CancelOp = {
+            kind: 'cancel',
+            idempotencyKey: crypto.randomUUID(),
+            saleKey: sale.idempotencyKey,
+            reason: reason.trim() || undefined,
+            createdAt: new Date().toISOString(),
+          }
+          try {
+            await enqueue(op)
+          } catch (e) {
+            get().notify('Отмена не сохранена: ' + errorMessage(e), 'error')
+            return false
+          }
+          patchSale(sale.idempotencyKey, {
+            status: 'cancelled',
+            cancelQueued: true,
+            cancellation: { at: op.createdAt, by: DEMO_SESSION.user, reason: op.reason ?? null },
+          })
+          const { note, ok } = await deliver()
+          if (!ok) return false
+          get().notify(`Чек ${saleLabel(sale)} отменён, оформлен возврат ${money(sale.total)}` + note, 'success')
+          return true
+        },
+
+        applySale: (server) => {
+          const sale = fromServer(server)
+          set((s) => {
+            const localSales = s.localSales.map((l) => (l.idempotencyKey === sale.idempotencyKey ? mergeSale(l, sale) : l))
+            if (businessDate(new Date(sale.createdAt)) !== s.journalDate) return { localSales }
+            const known = s.journal.some((j) => j.id === sale.id)
+            if (known) {
+              return { localSales, journal: s.journal.map((j) => (j.id === sale.id ? mergeSale(j, sale) : j)) }
+            }
+            const counts = { ...s.journalCounts, all: s.journalCounts.all + 1 }
+            counts[sale.paymentMethod] += 1
+            const journal = matchesFilter(sale, s.journalFilter)
+              ? [sale, ...s.journal].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+              : s.journal
+            return { localSales, journal, journalCounts: counts }
+          })
+        },
+
         sync: async () => {
           if (!isOnline(get())) return { sent: 0, failed: false, rejected: 0 }
           while (running) await running
@@ -399,7 +652,7 @@ export const useStore = create<KassaState>()(
     },
     {
       name: 'kassa',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => idbStorage),
       partialize: (s) => ({
         dishes: s.dishes,
@@ -407,10 +660,20 @@ export const useStore = create<KassaState>()(
         cart: s.cart,
         method: s.method,
         checkNo: s.checkNo,
+        journal: s.journal,
+        journalDate: s.journalDate,
+        journalCounts: s.journalCounts,
+        localSales: s.localSales,
       }),
       migrate: (persisted) => {
         const p = (persisted ?? {}) as Partial<KassaState>
-        return { ...p, dishes: (p.dishes ?? []).map(normalizeDish) } as KassaState
+        return {
+          ...p,
+          dishes: (p.dishes ?? []).map(normalizeDish),
+          journal: p.journal ?? [],
+          journalCounts: p.journalCounts ?? NO_COUNTS,
+          localSales: p.localSales ?? [],
+        } as KassaState
       },
     },
   ),

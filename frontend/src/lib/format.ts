@@ -1,4 +1,4 @@
-import type { Dish, StockState } from '../types'
+import type { Dish, SaleLine, SaleSummary, StockState } from '../types'
 
 export const LOW_STOCK = 4
 
@@ -34,4 +34,20 @@ export function normalizeDish(d: Partial<Dish> & Pick<Dish, 'id'>): Dish {
     sold: d.sold ?? 0,
     available: d.available ?? true,
   }
+}
+
+export function businessDate(at = new Date()): string {
+  return at.toLocaleDateString('en-CA')
+}
+
+export function clock(iso: string): string {
+  return new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+}
+
+export function summarize(lines: Pick<SaleLine, 'name' | 'quantity'>[]): string {
+  return lines.map((l) => (l.quantity > 1 ? `${l.name} ×${l.quantity}` : l.name)).join(', ')
+}
+
+export function saleLabel(sale: Pick<SaleSummary, 'number'>): string {
+  return sale.number === null ? 'из очереди' : `#${sale.number}`
 }

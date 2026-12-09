@@ -49,7 +49,68 @@ export interface AvailabilityOp {
 
 export type KitchenOp = RestockOp | AvailabilityOp
 
-export type OutboxOp = ({ kind?: 'sale' } & SalePayload) | KitchenOp
+export interface CancelOp {
+  kind: 'cancel'
+  idempotencyKey: string
+  saleKey: string
+  reason?: string
+  createdAt: string
+}
+
+export type OutboxOp = ({ kind?: 'sale' } & SalePayload) | KitchenOp | CancelOp
+
+export type SaleStatus = 'completed' | 'cancelled'
+
+export type SaleSync = 'synced' | 'queued'
+
+export type JournalFilter = 'all' | PayMethod
+
+export interface SaleLine {
+  dishId: number | string | null
+  name: string
+  quantity: number
+  unitPrice: number
+  lineTotal: number
+}
+
+export interface SaleSummary {
+  id: string
+  number: number | null
+  idempotencyKey: string
+  createdAt: string
+  summary: string
+  positions: number
+  portions: number
+  paymentMethod: PayMethod
+  total: number
+  status: SaleStatus
+  sync: SaleSync
+  offline: boolean
+  cashier: string | null
+  cancelQueued?: boolean
+}
+
+export interface SaleCancellation {
+  at: string
+  by: string | null
+  reason: string | null
+}
+
+export interface SaleDetail extends SaleSummary {
+  lines: SaleLine[]
+  subtotal: number
+  receivedAmount: number | null
+  changeAmount: number
+  syncedAt?: string
+  cancellation: SaleCancellation | null
+}
+
+export interface SalesPage {
+  date: string
+  items: SaleSummary[]
+  counts: Record<JournalFilter, number>
+  nextCursor: number | null
+}
 
 export interface Recommendation {
   id: string
