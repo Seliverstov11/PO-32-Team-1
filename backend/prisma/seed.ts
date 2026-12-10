@@ -34,6 +34,33 @@ const CATALOG_ONLY: [string, string, string, number][] = [
   ['Напитки', 'Чай чёрный', 'с лимоном · 250 мл', 150],
 ]
 
+const INGREDIENTS: [string, string, number][] = [
+  ['Говядина', 'kg', 3600],
+  ['Курица (филе)', 'kg', 2200],
+  ['Рис девзира', 'kg', 1100],
+  ['Морковь', 'kg', 250],
+  ['Лук репчатый', 'kg', 180],
+  ['Картофель', 'kg', 200],
+  ['Свёкла', 'kg', 220],
+  ['Капуста', 'kg', 160],
+  ['Масло подсолнечное', 'l', 900],
+  ['Сметана 20%', 'kg', 1800],
+  ['Молоко', 'l', 520],
+  ['Сливочное масло', 'kg', 4800],
+  ['Хлеб пшеничный', 'kg', 450],
+  ['Яйцо куриное', 'pcs', 60],
+  ['Сухофрукты', 'kg', 1600],
+  ['Сахар', 'kg', 420],
+]
+
+const TECH_CARDS: [string, number, [string, number][]][] = [
+  ['Борщ домашний', 300, [['Говядина', 40], ['Свёкла', 50], ['Капуста', 50], ['Картофель', 60], ['Морковь', 20], ['Лук репчатый', 15], ['Сметана 20%', 15]]],
+  ['Плов узбекский', 320, [['Рис девзира', 110], ['Говядина', 90], ['Морковь', 70], ['Лук репчатый', 25], ['Масло подсолнечное', 25]]],
+  ['Котлета домашняя', 120, [['Говядина', 60], ['Курица (филе)', 40], ['Хлеб пшеничный', 15], ['Лук репчатый', 10], ['Яйцо куриное', 0.2]]],
+  ['Пюре картофельное', 200, [['Картофель', 220], ['Молоко', 40], ['Сливочное масло', 10]]],
+  ['Компот сухофрукты', 250, [['Сухофрукты', 25], ['Сахар', 15]]],
+]
+
 async function main() {
   for (const r of ROLES) {
     await prisma.role.upsert({ where: { name: r.name }, create: r, update: { description: r.description } })
@@ -85,6 +112,25 @@ async function main() {
             { dishId: ids.get('Салат «Цезарь»'), title: 'Дорезать салат «Цезарь»', portions: 15, reason: 'Осталось 3 порции. Вчера на этой перемене продали 18 шт.', isUrgent: true, sortOrder: 1 },
             { dishId: ids.get('Самса с мясом'), title: 'Новая партия самсы', reason: 'После выпечки нажмите «+10 порц.» и «Вернуть».', isUrgent: false, sortOrder: 2 },
           ],
+        },
+      },
+    })
+  }
+
+  const ingredients = new Map<string, string>()
+  for (const [name, unit, unitCost] of INGREDIENTS) {
+    const row = await prisma.ingredient.upsert({ where: { name }, create: { name, unit, unitCost }, update: {} })
+    ingredients.set(name, row.id)
+  }
+  for (const [dish, outputGrams, lines] of TECH_CARDS) {
+    const id = ids.get(dish)
+    if (!id || (await prisma.techCard.findUnique({ where: { dishId: id } }))) continue
+    await prisma.techCard.create({
+      data: {
+        dishId: id,
+        outputGrams,
+        items: {
+          create: lines.map(([name, quantity], i) => ({ ingredientId: ingredients.get(name)!, quantity, sortOrder: i })),
         },
       },
     })

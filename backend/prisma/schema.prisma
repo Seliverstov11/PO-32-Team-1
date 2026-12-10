@@ -30,6 +30,7 @@ model Profile {
   cancelledSales    Sale[]             @relation("SaleCancelledBy")
   menuItems         MenuItem[]
   kitchenOperations KitchenOperation[]
+  techCards         TechCard[]
 
   @@map("profiles")
 }
@@ -66,6 +67,7 @@ model Dish {
   menuItems             MenuItem[]
   recommendations       Recommendation[]
   kitchenOperations     KitchenOperation[]
+  techCard              TechCard?
 
   @@map("dishes")
 }
@@ -194,4 +196,44 @@ model Setting {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("settings")
+}
+
+model Ingredient {
+  id        String         @id @default(uuid()) @db.Uuid
+  name      String         @unique @db.VarChar
+  unit      String         @db.VarChar
+  unitCost  Decimal        @map("unit_cost") @db.Decimal(12, 2)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  items     TechCardItem[]
+
+  @@map("ingredients")
+}
+
+model TechCard {
+  id          String         @id @default(uuid()) @db.Uuid
+  dishId      String         @unique @map("dish_id") @db.Uuid
+  outputGrams Int?           @map("output_grams")
+  notes       String?
+  updatedById String?        @map("updated_by") @db.Uuid
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  dish        Dish           @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  updatedBy   Profile?       @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  items       TechCardItem[]
+
+  @@map("tech_cards")
+}
+
+model TechCardItem {
+  id           String     @id @default(uuid()) @db.Uuid
+  techCardId   String     @map("tech_card_id") @db.Uuid
+  ingredientId String     @map("ingredient_id") @db.Uuid
+  quantity     Decimal    @db.Decimal(10, 2)
+  sortOrder    Int        @default(0) @map("sort_order")
+  techCard     TechCard   @relation(fields: [techCardId], references: [id], onDelete: Cascade)
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@unique([techCardId, ingredientId])
+  @@map("tech_card_items")
 }
