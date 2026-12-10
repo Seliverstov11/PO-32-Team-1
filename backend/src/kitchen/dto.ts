@@ -1,4 +1,4 @@
-import { IsBoolean, IsDateString, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator'
+import { IsBoolean, IsDateString, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator'
 
 export class RestockDto {
   @IsOptional()
@@ -25,8 +25,19 @@ export class AddToMenuDto {
   @IsUUID()
   dishId: string
 
+  @IsOptional()
   @IsInt()
   @Min(0)
   @Max(1000)
-  stock: number
+  stock?: number
+
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date?: string
+}
+
+export class MenuDateQuery {
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date?: string
 }

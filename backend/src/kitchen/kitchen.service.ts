@@ -1,8 +1,8 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common'
 import { randomUUID } from 'node:crypto'
 import type { AuthUser } from '../auth/roles'
 import { hasPrismaCode } from '../common/prisma-errors'
-import { businessDate, dateColumn, dayRange, formatTime } from '../common/time'
+import { businessDate, dateColumn, dayRange, formatTime, isMenuDate } from '../common/time'
 import type { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { RealtimeGateway } from '../realtime/realtime.gateway'
@@ -85,12 +85,19 @@ export class KitchenService {
     return day.items.map((i) => this.toView(i.dish, sold.get(i.dishId) ?? 0, threshold))
   }
 
-  async catalog() {
+  menuDate(date: string | undefined): string {
+    const value = date ?? businessDate()
+    if (!isMenuDate(value)) throw new BadRequestException('Меню можно менять только на сегодня и ближайшую неделю')
+    return value
+  }
+
+  async catalog(date?: string) {
+    const day = this.menuDate(date)
     const dishes = await this.prisma.dish.findMany({
       where: {
         isActive: true,
         category: { isActive: true },
-        menuItems: { none: { menuDay: { date: dateColumn(businessDate()) } } },
+        menuItems: { none: { menuDay: { date: dateColumn(day) } } },
       },
       include: { category: true },
       orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
@@ -253,27 +260,39 @@ export class KitchenService {
     return { ...view, applied }
   }
 
-  async addToMenu(dto: AddToMenuDto, user: AuthUser): Promise<DishView> {
-    const date = dateColumn(businessDate())
+  async addToMenu(dto: AddToMenuDto, user: AuthUser): Promise<DishView | { id: string; date: string }> {
+    const day = this.menuDate(dto.date)
+    const today = day === businessDate()
     const dish = await this.prisma.dish.findFirst({ where: { id: dto.dishId, isActive: true } })
     if (!dish) throw new NotFoundException('Блюдо не найдено в каталоге')
     try {
       await this.prisma.$transaction(async (tx) => {
-        const day = await tx.menuDay.upsert({ where: { date }, create: { date }, update: {} })
-        const last = await tx.menuItem.aggregate({ where: { menuDayId: day.id }, _max: { sortOrder: true } })
-        await tx.menuItem.create({
-          data: { menuDayId: day.id, dishId: dish.id, addedById: user.id, sortOrder: (last._max.sortOrder ?? 0) + 1 },
-        })
-        await tx.dish.update({ where: { id: dish.id }, data: { availableQuantity: dto.stock } })
+        await this.placeInMenu(tx, day, dish.id, user)
+        if (today && dto.stock !== undefined) {
+          await tx.dish.update({ where: { id: dish.id }, data: { availableQuantity: dto.stock } })
+        }
       })
     } catch (e) {
-      if (hasPrismaCode(e, 'P2002')) throw new ConflictException('Блюдо уже есть в меню дня')
+      if (hasPrismaCode(e, 'P2002')) throw new ConflictException('Блюдо уже есть в меню на эту дату')
       throw e
     }
+    if (!today) return { id: dish.id, date: day }
     const view = await this.view(dish.id)
-    this.broadcast([view], true)
-    this.realtime.emit('menu:changed', await this.todayMenu())
+    await this.menuChanged([view])
     return view
+  }
+
+  async placeInMenu(tx: Prisma.TransactionClient, date: string, dishId: string, user: AuthUser): Promise<void> {
+    const menuDay = await tx.menuDay.upsert({ where: { date: dateColumn(date) }, create: { date: dateColumn(date) }, update: {} })
+    const last = await tx.menuItem.aggregate({ where: { menuDayId: menuDay.id }, _max: { sortOrder: true } })
+    await tx.menuItem.create({
+      data: { menuDayId: menuDay.id, dishId, addedById: user.id, sortOrder: (last._max.sortOrder ?? 0) + 1 },
+    })
+  }
+
+  async menuChanged(views: DishView[]): Promise<void> {
+    this.broadcast(views, true)
+    this.realtime.emit('menu:changed', await this.todayMenu())
   }
 
   broadcast(views: DishView[], full = false): void {

@@ -30,3 +30,16 @@ export function dateColumn(date: string): Date {
 export function formatTime(at: Date): string {
   return new Intl.DateTimeFormat('ru-RU', { timeZone: TIMEZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at)
 }
+
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+export const MENU_DAYS_AHEAD = 7
+
+export function isMenuDate(date: string): boolean {
+  const today = businessDate()
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= today && date <= addDays(today, MENU_DAYS_AHEAD)
+}

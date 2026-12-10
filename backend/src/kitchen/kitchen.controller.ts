@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common'
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common'
 import { CurrentUser } from '../auth/current-user.decorator'
 import { KITCHEN_EDIT, KITCHEN_VIEW, MENU_READ, Roles, type AuthUser } from '../auth/roles'
-import { AddToMenuDto, AvailabilityDto, RestockDto } from './dto'
+import { AddToMenuDto, AvailabilityDto, MenuDateQuery, RestockDto } from './dto'
 import { KitchenService } from './kitchen.service'
 
 @Controller()
@@ -16,8 +16,8 @@ export class KitchenController {
 
   @Get('dishes/catalog')
   @Roles(...KITCHEN_EDIT)
-  catalog() {
-    return this.kitchen.catalog()
+  catalog(@Query() query: MenuDateQuery) {
+    return this.kitchen.catalog(query.date)
   }
 
   @Get('kitchen/overview')
