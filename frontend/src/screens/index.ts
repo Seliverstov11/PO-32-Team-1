@@ -1,7 +1,9 @@
 import type { ReactElement } from 'react'
 import { Checks } from './Checks'
 import { Kitchen } from './Kitchen'
+import { Manager } from './Manager'
 import { Pos } from './Pos'
+import { Recipes } from './Recipes'
 
 export interface ScreenDef {
   id: string
@@ -13,7 +15,8 @@ export const SCREENS: ScreenDef[] = [
   { id: 'pos', title: 'Касса', view: Pos },
   { id: 'checks', title: 'Чеки', view: Checks },
   { id: 'kitchen', title: 'Кухня', view: Kitchen },
-  { id: 'manager', title: 'Заведующая' },
+  { id: 'recipes', title: 'Рецепты', view: Recipes },
+  { id: 'manager', title: 'Заведующая', view: Manager },
   { id: 'settings', title: 'Настройки' },
   { id: 'phone', title: 'Телефон' },
 ]
