@@ -14,13 +14,33 @@ export interface RealtimeHandlers {
   onReconnect: () => void
 }
 
+type ServerListener = (event: string) => void
+
+const listeners = new Set<ServerListener>()
+
+export function onServerEvent(events: string[], handler: () => void): () => void {
+  const listener: ServerListener = (event) => {
+    if (event === 'reconnect' || events.includes(event)) handler()
+  }
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
 export function connectRealtime(handlers: RealtimeHandlers): () => void {
   if (!hasApi) return () => {}
   const socket = io(API_URL, { transports: ['websocket'] })
   let connected = false
   socket.on('connect', () => {
-    if (connected) handlers.onReconnect()
+    if (connected) {
+      handlers.onReconnect()
+      for (const l of listeners) l('reconnect')
+    }
     connected = true
+  })
+  socket.onAny((event: string) => {
+    for (const l of listeners) l(event)
   })
   socket.on('menu:stock', handlers.onStock)
   socket.on('menu:dish', handlers.onDish)

@@ -2,13 +2,21 @@ import type {
   AvailabilityOp,
   CancelOp,
   CatalogDish,
+  CategoryRef,
   Dish,
+  Ingredient,
   JournalFilter,
   KitchenOverview,
+  ManagerReport,
+  NewDishPayload,
+  RecipeDish,
+  RecipeMenu,
   RestockOp,
   SaleDetail,
   SalePayload,
   SalesPage,
+  TechCard,
+  TechCardPayload,
 } from '../types'
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
@@ -39,6 +47,7 @@ async function serverMessage(res: Response): Promise<string> {
     const body = (await res.json()) as { message?: unknown }
     if (res.status === 409 && typeof body.message === 'string') return body.message
     if (res.status === 403 && typeof body.message === 'string' && body.message !== 'Недостаточно прав') return body.message
+    if ((res.status === 400 || res.status === 404) && typeof body.message === 'string') return body.message
   } catch {
     return messageForStatus(res.status)
   }
@@ -115,4 +124,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ dishId, stock }),
     }),
+  getRecipeMenu: (date: string) => request<RecipeMenu>('/recipes/menu?date=' + date),
+  getTechCard: (dishId: string) => request<TechCard>(`/recipes/${dishId}`),
+  saveTechCard: (dishId: string, card: TechCardPayload) =>
+    request<TechCard>(`/recipes/${dishId}`, { method: 'PUT', body: JSON.stringify(card) }),
+  getIngredients: () => request<Ingredient[]>('/ingredients'),
+  getCategories: () => request<CategoryRef[]>('/categories'),
+  getCatalogFor: (date: string) => request<CatalogDish[]>('/dishes/catalog?date=' + date),
+  addToMenuOn: (dishId: string, date: string) =>
+    request<unknown>('/menu/today', { method: 'POST', body: JSON.stringify({ dishId, date }) }),
+  createDish: (dish: NewDishPayload) =>
+    request<RecipeDish>('/dishes', { method: 'POST', body: JSON.stringify(dish) }),
+  getManagerReport: () => request<ManagerReport>('/reports/manager'),
 }

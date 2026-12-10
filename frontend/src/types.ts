@@ -140,3 +140,105 @@ export interface Session {
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 export type ToastKind = 'success' | 'error' | 'info'
+
+export type Unit = 'kg' | 'l' | 'pcs'
+
+export interface Economics {
+  cost: number | null
+  margin: number | null
+  marginPct: number | null
+}
+
+export interface RecipeDish extends Economics {
+  id: string
+  name: string
+  category: string
+  categoryId: string
+  description: string
+  price: number
+  combo: boolean
+  hasCard: boolean
+  ingredients: number
+}
+
+export interface RecipeMenu {
+  date: string
+  today: boolean
+  dishes: RecipeDish[]
+}
+
+export interface TechCardLine {
+  ingredientId?: string
+  name: string
+  unit: Unit
+  unitCost: number
+  quantity: number
+  cost?: number
+}
+
+export interface TechCard extends Economics {
+  dish: Pick<RecipeDish, 'id' | 'name' | 'category' | 'price' | 'description'>
+  exists: boolean
+  outputGrams: number | null
+  notes: string
+  items: TechCardLine[]
+  updatedAt: string | null
+  updatedBy: string | null
+}
+
+export interface TechCardPayload {
+  outputGrams: number | null
+  notes: string
+  items: TechCardLine[]
+}
+
+export interface Ingredient {
+  id: string
+  name: string
+  unit: Unit
+  unitCost: number
+}
+
+export interface CategoryRef {
+  id: string
+  name: string
+}
+
+export interface NewDishPayload {
+  name: string
+  categoryId: string
+  price: number
+  description?: string
+  menuDate: string
+}
+
+export interface TopDish {
+  dishId: string | null
+  name: string
+  portions: number
+  revenue: number
+}
+
+export interface PeriodStats {
+  from: string
+  to: string
+  revenue: number
+  checks: number
+  avgCheck: number
+  cancelled: { count: number; amount: number }
+  payments: Record<PayMethod, number>
+  top: TopDish[]
+}
+
+export interface ManagerReport {
+  generatedAt: string
+  date: string
+  shift: PeriodStats
+  week: PeriodStats & { days: { date: string; revenue: number; checks: number }[] }
+  stock: {
+    lowStockThreshold: number
+    left: number
+    items: { id: string; name: string; stock: number; sold: number; state: StockState }[]
+    stopList: { id: string; name: string; stock: number; available: boolean }[]
+  }
+}
