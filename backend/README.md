@@ -1,6 +1,6 @@
 # Перемена · Backend
 
-NestJS + Prisma 7 + Supabase PostgreSQL. Сейчас: схема БД, API экрана кухни (задача #11) и журнал чеков с продажами и возвратами (задача #13).
+NestJS + Prisma 7 + Supabase PostgreSQL. Сейчас: схема БД, API экрана кухни (задача #11), журнал чеков с продажами и возвратами (задача #13), техкарты и отчётность заведующей.
 
 ## Запуск
 
@@ -44,8 +44,8 @@ npm run start:dev
 | GET | `/kitchen/overview` | cook, manager | план на день, порог, итоги (продано, осталось, мало, стоп-лист), следующая перемена и рекомендации |
 | POST | `/dishes/:id/restock` | cook, manager | `{ amount?, createdAt? }` + `Idempotency-Key`; +`amount` (по умолчанию 10) к текущему остатку |
 | PATCH | `/dishes/:id/availability` | cook, manager | `{ available, createdAt? }` + `Idempotency-Key`; стоп-лист / вернуть, остаток не меняется |
-| GET | `/dishes/catalog` | cook, manager | активные блюда, которых нет в меню дня |
-| POST | `/menu/today` | cook, manager | `{ dishId, stock }`; добавить блюдо в меню дня, 409 при повторе |
+| GET | `/dishes/catalog` | cook, manager | `?date=YYYY-MM-DD` (по умолчанию сегодня); активные блюда, которых нет в меню на эту дату |
+| POST | `/menu/today` | cook, manager | `{ dishId, stock?, date? }`; добавить блюдо в меню на дату (сегодня … +7 дней), 409 при повторе. `stock` применяется только к сегодняшнему меню |
 | GET | `/health` | — | проверка сервера |
 
 `stockState`: `stop` — в стоп-листе или 0 порций, `low` — меньше порога (`settings.low_stock_threshold`, 5), иначе `ok`. `level` — доля остатка 0…1 для индикатора.
@@ -125,6 +125,46 @@ Socket.IO (токен в `auth.token`): `menu:stock` — `[{ id, stock, sold, av
 ### Postman
 
 Коллекция `postman/peremena-sales.postman_collection.json`: продажа, повтор, журнал с фильтрами, подробности, возврат, повторный возврат. Переменная `baseUrl` (по умолчанию `http://localhost:3000`), токен — в `token`.
+
+## API техкарт и отчётности заведующей
+
+| Метод | Путь | Роли | Что делает |
+| --- | --- | --- | --- |
+| GET | `/recipes/menu?date=YYYY-MM-DD` | cook, manager | меню на дату с ценой и себестоимостью: `{ date, today, dishes: [{ id, name, category, categoryId, description, price, combo, hasCard, ingredients, cost, margin, marginPct }] }` |
+| GET | `/recipes/:dishId` | cook, manager | техкарта: `{ dish, exists, outputGrams, notes, items: [{ ingredientId, name, unit, unitCost, quantity, cost }], cost, margin, marginPct, updatedAt, updatedBy }`; 404 — блюда нет |
+| PUT | `/recipes/:dishId` | manager | создать или заменить техкарту: `{ outputGrams?, notes?, items: [{ ingredientId?, name, unit, unitCost, quantity }] }` (1–40 строк) |
+| GET | `/ingredients` | cook, manager | справочник ингредиентов `{ id, name, unit, unitCost }` |
+| GET | `/categories` | cook, manager | активные категории `{ id, name }` |
+| POST | `/dishes` | manager | новое блюдо в каталог `{ name, categoryId, price, description?, menuDate? }`; с `menuDate` сразу попадает в меню на эту дату, 409 — такое название уже есть |
+| GET | `/reports/manager` | manager | сводка заведующей (ниже) |
+
+### Техкарты
+
+- `unit` ингредиента — `kg`, `l` или `pcs`, `unitCost` — цена за кг / л / шт. Норма `quantity` — на одну порцию в г / мл / шт (до 2 знаков, например `0.5` яйца).
+- Стоимость строки = `quantity / 1000 × unitCost` (для `pcs` — `quantity × unitCost`), себестоимость порции — сумма строк, `margin = price − cost`, `marginPct` — доля от цены. Без техкарты `cost`, `margin`, `marginPct` — `null`.
+- Ингредиент ищется по `ingredientId` или по названию без учёта регистра; нового нет — создаётся. Новая `unitCost` обновляет цену ингредиента во всех техкартах; единицу существующего ингредиента сменить нельзя (400). Один ингредиент дважды — 400.
+- Это не склад: нет остатков ингредиентов, закупок и списаний. Сохранение техкарты и новое блюдо не меняют `available_quantity` (новое блюдо — 0 порций, кухня добавляет их через `restock`).
+- Socket.IO: `recipes:changed` `{ dishId }` после сохранения техкарты и создания блюда; если блюдо добавлено в сегодняшнее меню — ещё `menu:dish`, `menu:changed`, `kitchen:overview`.
+
+### Отчёт `GET /reports/manager`
+
+```text
+{ generatedAt, date,
+  shift: { from, to, revenue, checks, avgCheck, cancelled: { count, amount }, payments: { cash, kaspi }, top: [{ dishId, name, portions, revenue }] },
+  week:  { …те же поля за 7 дней, days: [{ date, revenue, checks }] },
+  stock: { lowStockThreshold, left, items: [{ id, name, stock, sold, state }], stopList: [{ id, name, stock, available }] } }
+```
+
+- Смена — текущий рабочий день (`BUSINESS_TIMEZONE`), неделя — сегодня и 6 предыдущих дней, `days` всегда из 7 элементов, включая дни без продаж.
+- Выручка, чеки, средний чек, способы оплаты и топ считаются только по чекам `completed`. Отменённые (`cancelled`) — отдельно в `cancelled`, в выручку не входят. Возвратов как отдельного статуса в модели нет.
+- Топ-5 — по проданным порциям (`order_items.quantity`), при равенстве — по выручке. Остатки — по меню дня без комбо, как на экране кухни.
+- Клиент обновляет отчёт по событиям `sales:new`, `sales:updated`, `menu:stock`.
+
+### Схема
+
+Миграция `20261210120000_tech_cards` (идемпотентная, только добавляет): `ingredients` (название уникально, `unit`, `unit_cost`), `tech_cards` (одна на блюдо, `output_grams` — выход, `notes`, `updated_by`), `tech_card_items` (норма `quantity`, уникально `tech_card_id + ingredient_id`). CHECK на единицы, цену ≥ 0, норму > 0. RLS включён. Сид заполняет справочник ингредиентов и техкарты пяти блюд.
+
+Postman: `postman/peremena-recipes.postman_collection.json` — меню, техкарта, создание и правка, ошибки валидации, новое блюдо, отчёт.
 
 ## Офлайн и конфликты (предложение, согласовать с Frontend и аналитиком)
 
