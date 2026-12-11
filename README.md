@@ -35,7 +35,7 @@ git checkout dev
 | `cp frontend/.env.example frontend/.env` | `copy frontend\.env.example frontend\.env` |
 
 - `backend/.env` — строки подключения Supabase (`DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`). Доступы выдаёт Backend-разработчик, в чаты и коммиты их не выкладывать.
-- `frontend/.env` — `VITE_API_URL=http://localhost:3000`.
+- `frontend/.env` — менять ничего не нужно: в примере уже адрес бэкенда и публичный ключ Supabase для входа.
 
 ### 3. Backend (терминал 1)
 
@@ -62,10 +62,34 @@ npm run dev
 
 Остановка — `Ctrl + C` в каждом терминале.
 
+### Вход
+
+Вход по email и паролю (Supabase Auth), регистрации нет. Для проверки есть тестовые учётные записи на каждую роль — кассир, повар, заведующая; логины и пароль выдаёт Backend-разработчик (в README и чаты не выкладываются). Кассир видит Кассу, Чеки и Настройки, повар — Кухню, Рецепты и Настройки, заведующая — всё.
+
+Новый сотрудник: Supabase → Authentication → Users → Add user (email, пароль, Auto Confirm User), затем строка в таблице `profiles`: `id` = UID пользователя, `full_name`, `role_id` из таблицы `roles`. Роль и статус потом меняются в разделе «Настройки».
+
 ### Windows: частые проблемы
 
 - PowerShell пишет «выполнение сценариев отключено» — один раз выполнить `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` или запускать команды из `cmd`.
 - После обновления открывается старая версия страницы — `Ctrl + Shift + R` (старую версию держит service worker PWA).
+
+## Деплой на Render
+
+Все адреса и ключи задаются переменными окружения, код при переезде не меняется.
+
+**Backend — Web Service**, Root Directory `backend`:
+- Build Command: `npm install && npm run build`
+- Start Command: `npm start`
+- Переменные — как в `backend/.env.example`: `DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`, `CORS_ORIGIN` (адрес фронтенда на Render), `BUSINESS_TIMEZONE=Asia/Almaty`, `AUTH_DISABLED=false`, `DB_POOL_MAX=5`. `PORT` Render задаёт сам.
+
+**Frontend — Static Site**, Root Directory `frontend`:
+- Build Command: `npm install && npm run build`
+- Publish Directory: `dist`
+- Переменные: `VITE_API_URL` (адрес бэкенда на Render), `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+
+**Передача Supabase заказчику:**
+- проще всего — перенести проект в организацию заказчика (Supabase → Project Settings → General → Transfer project): адрес, ключи, данные и пользователи сохраняются, на Render ничего менять не нужно;
+- если у заказчика новый проект — `npx prisma migrate deploy` и `npm run db:seed` на чистой базе, завести сотрудников и заменить адреса и ключи в переменных Render и в `frontend/.env.example`.
 
 ## Документация
 ### Стек технологий
