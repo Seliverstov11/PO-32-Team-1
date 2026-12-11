@@ -8,6 +8,8 @@ import { RecipesModule } from './recipes/recipes.module'
 import { ReportsModule } from './reports/reports.module'
 import { SalesModule } from './sales/sales.module'
 import { SettingsModule } from './settings/settings.module'
+import { ShiftsModule } from './shifts/shifts.module'
+import { StaffModule } from './staff/staff.module'
 
 @Controller('health')
 class HealthController {
@@ -19,7 +21,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [PrismaModule, AuthModule, SettingsModule, RealtimeModule, KitchenModule, SalesModule, RecipesModule, ReportsModule],
+  imports: [PrismaModule, AuthModule, SettingsModule, RealtimeModule, KitchenModule, SalesModule, RecipesModule, ReportsModule, StaffModule, ShiftsModule],
   controllers: [HealthController],
 })
 export class AppModule {}
