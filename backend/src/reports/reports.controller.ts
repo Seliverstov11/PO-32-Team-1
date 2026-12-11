@@ -11,4 +11,10 @@ export class ReportsController {
   manager() {
     return this.reports.manager()
   }
+
+  @Get('mobile')
+  @Roles(...REPORTS_VIEW)
+  mobile() {
+    return this.reports.mobile()
+  }
 }
