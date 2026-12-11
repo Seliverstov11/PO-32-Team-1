@@ -1,0 +1,834 @@
+{
+  "info": {
+    "name": "Перемена · Авторизация, сотрудники, смены",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Мой профиль",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/auth/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "auth",
+            "me"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))",
+              "pm.test('есть роль', () => pm.expect(pm.response.json().role).to.be.oneOf(['manager','cashier','cook']))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Без токена — 401",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{none}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/auth/me",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "auth",
+            "me"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('401', () => pm.response.to.have.status(401))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Сотрудники",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/staff",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "staff"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))",
+              "const l = pm.response.json()",
+              "pm.test('нет секретов', () => l.forEach((p) => pm.expect(p).to.not.have.any.keys('password','token','email')))",
+              "const other = l.find((p) => p.role !== 'manager') ?? l[0]",
+              "pm.collectionVariables.set('staffId', other.id)",
+              "pm.collectionVariables.set('staffRole', other.role)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Сотрудники кассиром — 403",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cashierToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/staff",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "staff"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('403', () => pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Сменить роль",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/staff/{{staffId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "staff",
+            "{{staffId}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"{{staffRole}}\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Неверная роль — 400",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/staff/{{staffId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "staff",
+            "{{staffId}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"role\": \"admin\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Текущая смена",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/current",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "current"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))",
+              "const s = pm.response.json().shift",
+              "pm.collectionVariables.set('openKey', pm.variables.replaceIn('{{$guid}}'))",
+              "pm.collectionVariables.set('moveKey', pm.variables.replaceIn('{{$guid}}'))",
+              "pm.collectionVariables.set('outKey', pm.variables.replaceIn('{{$guid}}'))",
+              "pm.collectionVariables.set('closeKey', pm.variables.replaceIn('{{$guid}}'))",
+              "pm.collectionVariables.set('hadShift', s ? '1' : '')"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Открыть смену",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{openKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/open",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "open"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"openingCash\": 20000}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('hadShift')) pm.test('201', () => pm.response.to.have.status(201))",
+              "else pm.test('409 — уже открыта', () => pm.response.to.have.status(409))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Открыть повторно тем же ключом",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{openKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/open",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "open"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"openingCash\": 20000}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200 или 409', () => pm.expect(pm.response.code).to.be.oneOf([200,409]))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Отрицательный размен — 400",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/open",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "open"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"openingCash\": -1}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Внесение",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{moveKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/current/movements",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "current",
+            "movements"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"type\": \"deposit\", \"amount\": 5000, \"reason\": \"Размен из сейфа\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))",
+              "pm.collectionVariables.set('expected', pm.response.json().expectedCash)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Внесение повтор",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{moveKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/current/movements",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "current",
+            "movements"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"type\": \"deposit\", \"amount\": 5000, \"reason\": \"Размен из сейфа\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))",
+              "pm.test('не задвоилось', () => pm.expect(pm.response.json().expectedCash).to.eql(Number(pm.collectionVariables.get('expected'))))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Инкассация больше кассы — 409",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/current/movements",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "current",
+            "movements"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"type\": \"withdrawal\", \"amount\": 99999999, \"reason\": \"Инкассация\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409', () => pm.response.to.have.status(409))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Инкассация",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{outKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/current/movements",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "current",
+            "movements"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"type\": \"withdrawal\", \"amount\": 1000, \"reason\": \"Инкассация в банк\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Мобильная панель",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/reports/mobile",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "reports",
+            "mobile"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))",
+              "const r = pm.response.json()",
+              "pm.test('поля', () => pm.expect(r).to.have.all.keys('generatedAt','date','shift','week','cashShift','breaks','kitchen'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Мобильная панель кассиром — 403",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cashierToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/reports/mobile",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "reports",
+            "mobile"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('403', () => pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Закрыть смену",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{closeKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/current/close",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "current",
+            "close"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"countedCash\": 24000, \"note\": \"Сверка Postman\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))",
+              "const s = pm.response.json()",
+              "pm.test('закрыта', () => pm.expect(s.status).to.eql('closed'))",
+              "pm.test('разница', () => pm.expect(s.difference).to.eql(+(s.countedCash - s.expectedCash).toFixed(2)))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Закрыть повтор",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{closeKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/current/close",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "current",
+            "close"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"countedCash\": 24000}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Закрыть ещё раз — 409",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts/current/close",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts",
+            "current",
+            "close"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"countedCash\": 1}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409', () => pm.response.to.have.status(409))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "История смен",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/shifts?limit=5",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "shifts"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "cashierToken",
+      "value": ""
+    },
+    {
+      "key": "none",
+      "value": ""
+    }
+  ]
+}

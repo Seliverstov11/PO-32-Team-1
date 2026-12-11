@@ -1,6 +1,6 @@
 # Перемена · Backend
 
-NestJS + Prisma 7 + Supabase PostgreSQL. Сейчас: схема БД, API экрана кухни (задача #11), журнал чеков с продажами и возвратами (задача #13), техкарты и отчётность заведующей.
+NestJS + Prisma 7 + Supabase PostgreSQL. Сейчас: схема БД, API экрана кухни (задача #11), журнал чеков с продажами и возвратами (задача #13), техкарты и отчётность заведующей, авторизация, сотрудники, смены и мобильная панель.
 
 ## Запуск
 
@@ -168,6 +168,54 @@ Socket.IO (токен в `auth.token`): `menu:stock` — `[{ id, stock, sold, av
 
 Postman: `postman/peremena-recipes.postman_collection.json` — меню, техкарта, создание и правка, ошибки валидации, новое блюдо, отчёт.
 
+## Авторизация, сотрудники, смены, мобильная панель
+
+Вход — только через Supabase Auth (логин и пароль хранит Supabase, своей системы паролей и публичной регистрации нет). Клиент получает `access_token` в Supabase и шлёт его как `Authorization: Bearer <jwt>`. Сервер проверяет подпись и срок токена, находит профиль в `profiles`, отклоняет отключённых (`is_active = false`, 403) и проверяет роль. Истёкший или чужой токен — 401, клиент обновляет сессию через `refresh_token` или просит войти заново.
+
+Новый сотрудник: заведующая создаёт пользователя в Supabase → Authentication → Users (email + пароль), затем строку в `profiles` с тем же `id`, ФИО и ролью. Дальше роль и статус меняются через API.
+
+| Метод | Путь | Роли | Что делает |
+| --- | --- | --- | --- |
+| GET | `/auth/me` | все | `{ id, fullName, role }` текущего сотрудника |
+| GET | `/staff` | manager | сотрудники `[{ id, fullName, role, roleDescription, isActive, lastSeenAt, online, createdAt }]` |
+| GET | `/staff/:id` | manager | один сотрудник, 404 — нет |
+| PATCH | `/staff/:id` | manager | `{ role?, isActive? }`; 409 — снять права или отключить себя, убрать последнюю активную заведующую |
+| GET | `/shifts/current` | cashier, manager | `{ shift: Shift \| null }` |
+| POST | `/shifts/open` | cashier, manager | `{ openingCash }`, `Idempotency-Key`; 201 — открыта, 200 — повтор, 409 — уже есть открытая |
+| POST | `/shifts/current/movements` | cashier, manager | `{ type: deposit \| withdrawal, amount, reason }`, `Idempotency-Key`; 409 — смена не открыта, инкассация больше наличности |
+| POST | `/shifts/current/close` | cashier, manager | `{ countedCash, note? }`, `Idempotency-Key`; фиксирует сверку, 409 — смена уже закрыта |
+| GET | `/shifts?limit=20` | manager | история смен, новые сверху |
+| GET | `/shifts/:id` | manager | одна смена |
+| GET | `/reports/mobile` | manager | данные мобильной панели (ниже) |
+
+`Shift`: `{ id, number, status, openedAt, openedBy, closedAt, closedBy, openingCash, cashSales, kaspiSales, checks, deposits, withdrawals, expectedCash, countedCash, difference, closeNote, movements: [{ id, type, amount, reason, by, createdAt }] }`.
+
+- Ожидаемая наличность = размен + наличные продажи + внесения − инкассации. Продажи — только `completed` за время смены (с `opened_at` до `closed_at` или текущего момента), отменённые не входят. Kaspi — только учёт, в наличность не входит.
+- Сверка: `difference = countedCash − expectedCash` (плюс — излишек, минус — недостача). При закрытии суммы фиксируются в строке смены.
+- Деньги — `NUMERIC(12,2)`, считаются через `Decimal`, без float. В JSON — числа.
+- Открытой может быть только одна смена (частичный уникальный индекс). Продажи смену не требуют: офлайн-очередь работает как раньше.
+- `last_seen_at` обновляется при запросах сотрудника (не чаще раза в минуту), `online` — был активен последние 5 минут.
+- Socket.IO: `shift:changed` `{ id, number, status }`, `staff:changed` `{ id }`.
+
+### Мобильная панель `GET /reports/mobile`
+
+```text
+{ generatedAt, date,
+  shift: { revenue, checks, avgCheck, payments: { cash, kaspi }, cancelled: { count, amount } },
+  week:  { revenue, checks, avgCheck, from, to },
+  cashShift: { number, openedAt, expectedCash, cashSales, kaspiSales } | null,
+  breaks: [{ title, time, expected, checks, revenue, status: past | now | next }],
+  kitchen: { dailyPlan, sold, left, lowStock: [{ id, name, stock }], stopList: [{ id, name, stock, available }], nextBreak, urgent } }
+```
+
+Выручка и чеки — из того же расчёта, что `/reports/manager`, кухня — из `/kitchen/overview`. Нагрузка по переменам — чеки в окне 30 минут от начала каждой перемены из `break_plans` на сегодня.
+
+### Схема
+
+Миграция `20261211120000_shifts` (только добавляет): `profiles.last_seen_at`, `shifts` (номер, размен, кто и когда открыл/закрыл, ключи идемпотентности, зафиксированные суммы сверки), `cash_movements` (тип, сумма > 0, основание, ключ идемпотентности). CHECK на статус, тип и суммы, RLS включён.
+
+Postman: `postman/peremena-shifts.postman_collection.json` — профиль, сотрудники, смена целиком (открытие, повтор, внесение, инкассация, закрытие, повтор), мобильная панель, ошибки валидации. Для проверки ролей — переменные `token` (заведующая) и `cashierToken`.
+
 ## Офлайн и конфликты (предложение, согласовать с Frontend и аналитиком)
 
 - Повтор запроса с тем же `Idempotency-Key` возвращает текущее состояние и не применяет операцию второй раз. Тот же ключ для другой операции — 409.
@@ -178,7 +226,7 @@ Postman: `postman/peremena-recipes.postman_collection.json` — меню, тех
 
 ## Открытые вопросы
 
-- Матрица ролей выше — черновик, роли новые не вводились. Роли «администратор» в БД нет.
+- Роли: `manager` (заведующая — всё, включая сотрудников и историю смен), `cashier` (касса, чеки, своя смена), `cook` (кухня, рецепты). Роли «администратор» в БД нет, её заменяет `manager`.
 - Льготы и скидки (этап 3 задачи #13) не делаем по решению команды: в чеке нет скидки, `subtotal` всегда равен `total`. Поле оставлено, чтобы клиенту не пришлось меняться, если льготы вернут.
 - Смены как сущности нет: «журнал за смену» — продажи за рабочий день (`BUSINESS_TIMEZONE`).
 - `POST /menu/today` возвращает добавленное блюдо (так ждёт фронтенд), полный список — `GET /dishes` и событие `menu:changed`.
