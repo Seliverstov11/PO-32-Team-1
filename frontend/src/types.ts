@@ -132,11 +132,6 @@ export interface KitchenOverview {
   recommendations: Recommendation[]
 }
 
-export interface Session {
-  user: string
-  shift: number
-}
-
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 export type ToastKind = 'success' | 'error' | 'info'
@@ -240,5 +235,75 @@ export interface ManagerReport {
     left: number
     items: { id: string; name: string; stock: number; sold: number; state: StockState }[]
     stopList: { id: string; name: string; stock: number; available: boolean }[]
+  }
+}
+
+export type MovementType = 'deposit' | 'withdrawal'
+
+export interface CashMovement {
+  id: string
+  type: MovementType
+  amount: number
+  reason: string
+  by: string | null
+  createdAt: string
+}
+
+export interface Shift {
+  id: string
+  number: number
+  status: 'open' | 'closed'
+  openedAt: string
+  openedBy: string | null
+  closedAt: string | null
+  closedBy: string | null
+  openingCash: number
+  cashSales: number
+  kaspiSales: number
+  checks: number
+  deposits: number
+  withdrawals: number
+  expectedCash: number
+  countedCash: number | null
+  difference: number | null
+  closeNote: string | null
+  movements: CashMovement[]
+}
+
+export interface StaffMember {
+  id: string
+  fullName: string
+  role: 'manager' | 'cashier' | 'cook'
+  roleDescription: string | null
+  isActive: boolean
+  lastSeenAt: string | null
+  online: boolean
+  createdAt: string
+}
+
+export interface BreakLoad {
+  title: string
+  time: string
+  expected: number | null
+  checks: number
+  revenue: number
+  status: 'past' | 'now' | 'next'
+}
+
+export interface MobileReport {
+  generatedAt: string
+  date: string
+  shift: Pick<PeriodStats, 'revenue' | 'checks' | 'avgCheck' | 'payments' | 'cancelled'>
+  week: Pick<PeriodStats, 'revenue' | 'checks' | 'avgCheck' | 'from' | 'to'>
+  cashShift: Pick<Shift, 'number' | 'openedAt' | 'expectedCash' | 'cashSales' | 'kaspiSales'> | null
+  breaks: BreakLoad[]
+  kitchen: {
+    dailyPlan: number
+    sold: number
+    left: number
+    lowStock: { id: string; name: string; stock: number }[]
+    stopList: { id: string; name: string; stock: number; available: boolean }[]
+    nextBreak: NextBreak | null
+    urgent: number
   }
 }

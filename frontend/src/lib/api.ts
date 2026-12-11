@@ -8,6 +8,10 @@ import type {
   JournalFilter,
   KitchenOverview,
   ManagerReport,
+  MobileReport,
+  MovementType,
+  Shift,
+  StaffMember,
   NewDishPayload,
   RecipeDish,
   RecipeMenu,
@@ -18,6 +22,7 @@ import type {
   TechCard,
   TechCardPayload,
 } from '../types'
+import { accessToken, authEnabled, dropSession, refreshSession, type AuthUser, type Role } from './auth'
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
 
@@ -54,15 +59,27 @@ async function serverMessage(res: Response): Promise<string> {
   return messageForStatus(res.status)
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response
+async function send(path: string, init: RequestInit | undefined, token: string | null): Promise<Response> {
   try {
-    res = await fetch(API_URL + path, {
+    return await fetch(API_URL + path, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...init?.headers },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init?.headers,
+      },
     })
   } catch {
     throw new ApiError('Нет связи с сервером')
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res = await send(path, init, await accessToken())
+  if (res.status === 401 && authEnabled) {
+    const next = await refreshSession()
+    if (next) res = await send(path, init, next.accessToken)
+    if (res.status === 401) dropSession()
   }
   if (!res.ok) throw new ApiError(await serverMessage(res), res.status)
   if (res.status === 204) return undefined as T
@@ -136,4 +153,29 @@ export const api = {
   createDish: (dish: NewDishPayload) =>
     request<RecipeDish>('/dishes', { method: 'POST', body: JSON.stringify(dish) }),
   getManagerReport: () => request<ManagerReport>('/reports/manager'),
+  getMobileReport: () => request<MobileReport>('/reports/mobile'),
+  me: () => request<AuthUser>('/auth/me'),
+  getStaff: () => request<StaffMember[]>('/staff'),
+  updateStaff: (id: string, patch: { role?: Role; isActive?: boolean }) =>
+    request<StaffMember>(`/staff/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  getCurrentShift: () => request<{ shift: Shift | null }>('/shifts/current'),
+  getShifts: (limit = 10) => request<Shift[]>('/shifts?limit=' + limit),
+  openShift: (openingCash: number, key: string) =>
+    request<Shift>('/shifts/open', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ openingCash }),
+    }),
+  moveCash: (type: MovementType, amount: number, reason: string, key: string) =>
+    request<Shift>('/shifts/current/movements', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ type, amount, reason }),
+    }),
+  closeShift: (countedCash: number, note: string, key: string) =>
+    request<Shift>('/shifts/current/close', {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ countedCash, note: note || undefined }),
+    }),
 }

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { SaleDialog } from '../components/SaleDialog'
 import { SaleStatusChip } from '../components/SaleStatusChip'
-import { DEMO_SESSION } from '../data/seed'
 import { clock, money } from '../lib/format'
 import { journalCounts, journalRows, useStore } from '../store/useStore'
 import type { JournalFilter, SaleSummary } from '../types'
@@ -84,7 +83,7 @@ export function Checks() {
     <section className="card" aria-labelledby="journal-title">
       <div className="row wrap jhead">
         <h2 id="journal-title" className="m0">
-          Журнал чеков за смену #{DEMO_SESSION.shift}
+          Журнал чеков за сегодня
         </h2>
         <div className="sp" />
         <div className="filters" role="group" aria-label="Способ оплаты">

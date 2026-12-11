@@ -1,4 +1,4 @@
-import type { CatalogDish, Category, Dish, KitchenOverview, Session } from '../types'
+import type { CatalogDish, Category, Dish, KitchenOverview } from '../types'
 
 export const CATEGORY_COLORS: Record<Category, string> = {
   Первые: '#DC2626',
@@ -40,7 +40,5 @@ export const DEMO_KITCHEN: KitchenOverview = {
     { id: 'r3', title: 'Новая партия самсы к 13:00', reason: 'После выпечки нажмите «+10 порц.» и «Вернуть» — кнопка в кассе станет активной.', urgent: false },
   ],
 }
-
-export const DEMO_SESSION: Session = { user: 'Айгерим', shift: 14 }
 
 export const CASH_PRESETS = [1000, 2000, 5000, 10000]

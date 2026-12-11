@@ -28,6 +28,10 @@ export function onServerEvent(events: string[], handler: () => void): () => void
   }
 }
 
+export function emitLocal(event: string): void {
+  for (const l of listeners) l(event)
+}
+
 export function connectRealtime(handlers: RealtimeHandlers): () => void {
   if (!hasApi) return () => {}
   const socket = io(API_URL, { transports: ['websocket'] })

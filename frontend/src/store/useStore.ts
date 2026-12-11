@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { DEMO_CATALOG, DEMO_DISHES, DEMO_KITCHEN, DEMO_SESSION } from '../data/seed'
+import { DEMO_CATALOG, DEMO_DISHES, DEMO_KITCHEN } from '../data/seed'
 import { api, ApiError, errorMessage, hasApi, isRejected } from '../lib/api'
 import { enqueue, flushOutbox, idbStorage, pendingCount, type Rejected } from '../lib/db'
 import { businessDate, money, normalizeDish, RESTOCK_BATCH, saleLabel, stockState, summarize } from '../lib/format'
 import type { ServerSale, StockUpdate } from '../lib/realtime'
+import { useAuth } from './useAuth'
 import type {
   CancelOp,
   CartLine,
@@ -393,7 +394,7 @@ export const useStore = create<KassaState>()(
             status: 'completed',
             sync: 'queued',
             offline: false,
-            cashier: DEMO_SESSION.user,
+            cashier: useAuth.getState().user?.fullName ?? null,
             lines,
             subtotal: total,
             receivedAmount: s.method === 'cash' ? s.received : null,
@@ -612,7 +613,7 @@ export const useStore = create<KassaState>()(
           patchSale(sale.idempotencyKey, {
             status: 'cancelled',
             cancelQueued: true,
-            cancellation: { at: op.createdAt, by: DEMO_SESSION.user, reason: op.reason ?? null },
+            cancellation: { at: op.createdAt, by: useAuth.getState().user?.fullName ?? null, reason: op.reason ?? null },
           })
           const { note, ok } = await deliver()
           if (!ok) return false

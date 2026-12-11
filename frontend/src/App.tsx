@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Header } from './components/Header'
 import { Toast } from './components/Toast'
+import type { AuthUser } from './lib/auth'
 import { connectRealtime } from './lib/realtime'
-import { SCREENS, screenFromHash } from './screens'
-import { Pos } from './screens/Pos'
+import { screenFromHash, screensFor } from './screens'
+import { Login } from './screens/Login'
+import { useAuth } from './store/useAuth'
 import { useStore } from './store/useStore'
 
-export function App() {
-  const [screen, setScreen] = useState(screenFromHash)
+function Workspace({ user }: { user: AuthUser }) {
+  const [screen, setScreen] = useState(() => screenFromHash(user.role))
   const setBrowserOnline = useStore((s) => s.setBrowserOnline)
   const refreshQueue = useStore((s) => s.refreshQueue)
   const loadMenu = useStore((s) => s.loadMenu)
@@ -18,23 +20,30 @@ export function App() {
   const applyKitchen = useStore((s) => s.applyKitchen)
   const applySale = useStore((s) => s.applySale)
   const loadJournal = useStore((s) => s.loadJournal)
+  const seesKitchen = user.role !== 'cashier'
 
   useEffect(() => {
     const ready = useStore.persist.hasHydrated()
       ? Promise.resolve()
       : new Promise<void>((resolve) => useStore.persist.onFinishHydration(() => resolve()))
-    void ready.then(() => Promise.all([loadMenu(), loadKitchen()]))
+    void ready.then(() => Promise.all([loadMenu(), seesKitchen ? loadKitchen() : undefined]))
     void refreshQueue()
-  }, [loadMenu, loadKitchen, refreshQueue])
+  }, [loadMenu, loadKitchen, refreshQueue, seesKitchen])
 
   useEffect(() => {
+    const sync = () => {
+      const next = screenFromHash(user.role)
+      if (location.hash.slice(1) !== next) history.replaceState(null, '', '#' + next)
+      setScreen(next)
+    }
+    sync()
     const onHash = () => {
-      setScreen(screenFromHash())
+      sync()
       scrollTo(0, 0)
     }
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
-  }, [])
+  }, [user.role])
 
   useEffect(() => {
     const on = () => setBrowserOnline(true)
@@ -56,23 +65,43 @@ export function App() {
         onSale: applySale,
         onReconnect: () => {
           void loadMenu()
-          void loadKitchen()
+          if (seesKitchen) void loadKitchen()
           if (useStore.getState().journalStatus !== 'idle') void loadJournal()
         },
       }),
-    [applyStock, applyDish, applyKitchen, applySale, loadMenu, loadKitchen, loadJournal],
+    [applyStock, applyDish, applyKitchen, applySale, loadMenu, loadKitchen, loadJournal, seesKitchen],
   )
 
-  const View = SCREENS.find((s) => s.id === screen)?.view ?? Pos
+  const screens = screensFor(user.role)
+  const View = (screens.find((s) => s.id === screen) ?? screens[0]).view
+
+  return (
+    <div className="app">
+      <Header screen={screen} screens={screens} user={user} />
+      <main>
+        <View />
+      </main>
+    </div>
+  )
+}
+
+export function App() {
+  const status = useAuth((s) => s.status)
+  const user = useAuth((s) => s.user)
+  const init = useAuth((s) => s.init)
+
+  useEffect(() => {
+    void init()
+  }, [init])
+
+  let body
+  if (status === 'ready' && user) body = <Workspace key={user.id ?? 'local'} user={user} />
+  else if (status === 'signedOut') body = <Login />
+  else body = <div className="state boot">Загрузка…</div>
 
   return (
     <ErrorBoundary>
-      <div className="app">
-        <Header screen={screen} />
-        <main>
-          <View />
-        </main>
-      </div>
+      {body}
       <Toast />
     </ErrorBoundary>
   )
