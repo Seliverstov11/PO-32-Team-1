@@ -14,47 +14,58 @@
 
 
 ## Запуск проекта
-Перед запуском необходимо установить:
-- Node.js (LTS)
-- npm
 
-## Установка и запуск проекта
+Нужны [Node.js](https://nodejs.org) LTS (20.19+ или 22.12+, npm ставится вместе с ним) и Git. Бэкенд и фронтенд запускаются отдельно, в двух терминалах.
 
-1. Склонировать репозиторий:
+### 1. Клонировать репозиторий
 
-      git clone https://github.com/Seliverstov11/PO-32-Team-1.git
-   
+```bash
+git clone https://github.com/Seliverstov11/PO-32-Team-1.git
+cd PO-32-Team-1
+git checkout dev
+```
 
-2. Перейти в папку проекта:
+### 2. Файлы `.env`
 
-      cd PO-32-Team-1
-   
+Файлы `.env` не хранятся в git. Создайте их из примеров:
 
-3. Установить зависимости:
+| Linux / macOS / PowerShell | Windows `cmd` |
+| --- | --- |
+| `cp backend/.env.example backend/.env` | `copy backend\.env.example backend\.env` |
+| `cp frontend/.env.example frontend/.env` | `copy frontend\.env.example frontend\.env` |
 
-      npm install
-   
+- `backend/.env` — строки подключения Supabase (`DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`). Доступы выдаёт Backend-разработчик, в чаты и коммиты их не выкладывать.
+- `frontend/.env` — `VITE_API_URL=http://localhost:3000`.
 
-4. Создать файл .env на основе .env.example и указать параметры подключения к PostgreSQL на Render.
+### 3. Backend (терминал 1)
 
-5. Применить миграции Prisma:
+```bash
+cd backend
+npm install
+npm run start:dev
+```
 
-      npx prisma migrate deploy
-   
+База в Supabase уже настроена: миграции и `npm run db:seed` для общей базы **не запускать** — сид перезаписывает остатки блюд. Настройка своей базы — в [backend/README.md](backend/README.md).
 
-6. Запустить Backend и Frontend одной командой:
+### 4. Frontend (терминал 2)
 
-      npm run dev
-   
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-Адреса приложения
+### Адреса
 
 - Frontend: http://localhost:5173
 - Backend API: http://localhost:3000
 
-Остановка проекта
+Остановка — `Ctrl + C` в каждом терминале.
 
-Для остановки нажать Ctrl + C.
+### Windows: частые проблемы
+
+- PowerShell пишет «выполнение сценариев отключено» — один раз выполнить `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` или запускать команды из `cmd`.
+- После обновления открывается старая версия страницы — `Ctrl + Shift + R` (старую версию держит service worker PWA).
 
 ## Документация
 ### Стек технологий

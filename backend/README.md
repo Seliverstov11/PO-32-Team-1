@@ -17,6 +17,8 @@ npm run db:seed           # роли, блюда, меню на сегодня
 npm run start:dev
 ```
 
+Для уже настроенной общей базы Supabase хватит `npm install` и `npm run start:dev`: миграции применены, а `db:seed` перезаписывает остатки блюд — запускать его только на своей базе. В Windows `cmd` вместо `cp` — `copy .env.example .env`.
+
 Без Supabase можно поднять локальную базу: `npx prisma dev -d`, её адрес вписать в `DATABASE_URL` и `DIRECT_URL`, `DB_POOL_MAX=1`.
 
 | Переменная | Назначение |
