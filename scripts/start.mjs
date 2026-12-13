@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { BACKEND, FRONTEND, ROOT, color, ensureEnv, isPlaceholder, nodeOk, readEnv } from './env.mjs'
+import { BACKEND, FRONTEND, ROOT, askHidden, color, dbMissing, ensureEnv, nodeOk, readEnv, testDb, writeDbPassword, wrongPassword } from './env.mjs'
 
 const win = process.platform === 'win32'
 const children = []
@@ -20,17 +20,27 @@ if (!nodeOk()) {
   process.exit(1)
 }
 
-for (const dir of [BACKEND, FRONTEND]) {
-  if (ensureEnv(dir)) console.log(color.warn(`Создан ${dir === BACKEND ? 'backend' : 'frontend'}/.env из примера`))
+for (const dir of [BACKEND, FRONTEND]) ensureEnv(dir)
+
+async function askPassword(reason) {
+  if (!process.stdin.isTTY) {
+    console.log(color.bad(`\n${reason}. Запустите скрипт в обычном окне — он спросит пароль базы.`))
+    process.exit(1)
+  }
+  console.log(`\n${reason}.`)
+  console.log('Пароль базы данных выдаёт Backend-разработчик. Вставьте его (правый клик или Ctrl + V) и нажмите Enter.')
+  console.log(color.dim('Символы не видны — так и должно быть. Пароль сохранится в backend/.env, второй раз спрашивать не будет.'))
+  for (;;) {
+    const answer = (await askHidden('Пароль базы: ')).trim()
+    if (answer) {
+      writeDbPassword(answer)
+      return
+    }
+    console.log(color.warn('Пусто — попробуйте ещё раз'))
+  }
 }
-const be = readEnv(BACKEND)
-const missing = ['DATABASE_URL', 'DIRECT_URL'].filter((k) => isPlaceholder(be[k]))
-if (missing.length) {
-  console.log(color.bad(`\nВ backend/.env не заполнены: ${missing.join(', ')}`))
-  console.log('Вставьте строки подключения Supabase (их выдаёт Backend-разработчик) и запустите снова.')
-  if (win) spawn('notepad', [join(BACKEND, '.env')], { detached: true, stdio: 'ignore' }).unref()
-  process.exit(1)
-}
+
+if (dbMissing(readEnv(BACKEND))) await askPassword('Первый запуск: нужен пароль базы данных')
 
 function needsInstall(dir) {
   const marker = join(dir, 'node_modules', '.package-lock.json')
@@ -48,12 +58,35 @@ for (const dir of [BACKEND, FRONTEND]) {
   }
 }
 
-const check = spawnSync(process.execPath, [join(ROOT, 'scripts', 'check.mjs')], { stdio: 'inherit' })
+if (!existsSync(join(BACKEND, 'src', 'generated'))) {
+  console.log('\nГенерация клиента базы (prisma generate)…')
+  const r = spawnSync('npx', ['prisma', 'generate'], { cwd: BACKEND, stdio: 'inherit', shell: win })
+  if (r.status !== 0) {
+    console.log(color.bad('prisma generate завершился с ошибкой'))
+    process.exit(1)
+  }
+}
+
+for (let attempt = 0; ; attempt++) {
+  const err = await testDb()
+  if (!err) {
+    console.log(color.ok('\nБаза данных: подключение есть'))
+    break
+  }
+  if (!wrongPassword(err)) {
+    console.log(color.warn(`\nБаза данных недоступна: ${err.message}. Проверьте интернет.`))
+    break
+  }
+  if (attempt >= 4) process.exit(1)
+  await askPassword('Пароль базы неверный')
+}
+
+const check = spawnSync(process.execPath, [join(ROOT, 'scripts', 'check.mjs'), '--no-backend'], { stdio: 'inherit' })
 if (check.status !== 0) {
   console.log(color.warn('\nПроверка нашла ошибки (см. выше). Запускаю всё равно — Ctrl + C, чтобы остановить.'))
 }
 
-const port = Number(be.PORT || 3000)
+const port = Number(readEnv(BACKEND).PORT || 3000)
 const site = 'http://localhost:5173'
 let opened = false
 const ready = { backend: false, frontend: false }

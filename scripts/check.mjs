@@ -32,7 +32,7 @@ const be = readEnv(BACKEND)
 const fe = readEnv(FRONTEND)
 
 for (const key of ['DATABASE_URL', 'DIRECT_URL']) {
-  if (isPlaceholder(be[key])) bad(`backend/.env: ${key} не заполнен`, 'Строки подключения Supabase выдаёт Backend-разработчик')
+  if (isPlaceholder(be[key])) bad(`backend/.env: ${key} не заполнен`, 'Запустите start-windows.bat (Linux: node scripts/start.mjs) — он спросит пароль базы')
   else ok(`backend/.env: ${key}`)
 }
 const supabaseUrl = (be.SUPABASE_URL ?? '').replace(/\/$/, '')
@@ -122,6 +122,8 @@ if (pg && !isPlaceholder(be.DATABASE_URL)) {
     await client.end().catch(() => {})
   }
 }
+
+if (process.argv.includes('--no-backend')) finish()
 
 section('Backend')
 try {
