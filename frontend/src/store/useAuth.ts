@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { api, ApiError, errorMessage, hasApi } from '../lib/api'
+import { api, API_URL, ApiError, errorMessage, hasApi } from '../lib/api'
 import {
   AuthError,
   authEnabled,
@@ -36,6 +36,12 @@ export const ROLE_TITLE: Record<AuthUser['role'], string> = {
   cook: 'Повар',
 }
 
+function meError(e: unknown, network: boolean): string {
+  if (network) return `Сервер кассы не отвечает (${API_URL}). Запустите backend и проверьте VITE_API_URL`
+  if (e instanceof ApiError && e.status === 401) return 'Сервер кассы не принял вход: причина — в окне backend'
+  return errorMessage(e)
+}
+
 export const useAuth = create<AuthState>()((set, get) => ({
   status: 'checking',
   user: null,
@@ -68,7 +74,7 @@ export const useAuth = create<AuthState>()((set, get) => ({
         return
       }
       if (authEnabled && !network) await signOut()
-      set({ status: 'signedOut', user: null, error: errorMessage(e) })
+      set({ status: 'signedOut', user: null, error: meError(e, network) })
     }
   },
 

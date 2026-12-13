@@ -17,7 +17,19 @@
 
 Нужны [Node.js](https://nodejs.org) LTS (20.19+ или 22.12+, npm ставится вместе с ним) и Git. Бэкенд и фронтенд запускаются отдельно, в двух терминалах.
 
-### 1. Клонировать репозиторий
+### Быстрый запуск (Windows)
+
+1. Установить [Node.js](https://nodejs.org) LTS и Git, клонировать репозиторий (шаг 1 ниже).
+2. Дважды щёлкнуть `start-windows.bat`. При первом запуске он создаст оба `.env` и откроет `backend/.env` в Блокноте — вставить `DATABASE_URL` и `DIRECT_URL` (их выдаёт Backend-разработчик), сохранить и запустить снова.
+3. Скрипт сам ставит зависимости, проверяет настройки, запускает бэкенд и фронтенд в одном окне и открывает http://localhost:5173. Остановка — `Ctrl + C` или закрыть окно.
+
+`check-windows.bat` — только проверка: `.env`, часы компьютера, связь с Supabase, тестовый вход, база, профиль сотрудника, и если бэкенд запущен — `/auth/me` и CORS. Каждая ошибка выводится с подсказкой. На Linux/macOS то же самое: `node scripts/start.mjs` и `node scripts/check.mjs`.
+
+Если вход не работает: запустить `check-windows.bat` при работающем бэкенде; причина отказа в токене также пишется в окне бэкенда строкой «Токен отклонён: …».
+
+### Запуск вручную
+
+#### 1. Клонировать репозиторий
 
 ```bash
 git clone https://github.com/Seliverstov11/PO-32-Team-1.git
@@ -25,7 +37,7 @@ cd PO-32-Team-1
 git checkout dev
 ```
 
-### 2. Файлы `.env`
+#### 2. Файлы `.env`
 
 Файлы `.env` не хранятся в git. Создайте их из примеров:
 
@@ -34,10 +46,10 @@ git checkout dev
 | `cp backend/.env.example backend/.env` | `copy backend\.env.example backend\.env` |
 | `cp frontend/.env.example frontend/.env` | `copy frontend\.env.example frontend\.env` |
 
-- `backend/.env` — строки подключения Supabase (`DATABASE_URL`, `DIRECT_URL`, `SUPABASE_URL`). Доступы выдаёт Backend-разработчик, в чаты и коммиты их не выкладывать.
+- `backend/.env` — строки подключения Supabase (`DATABASE_URL`, `DIRECT_URL`); `SUPABASE_URL` уже указан в примере. Доступы выдаёт Backend-разработчик, в чаты и коммиты их не выкладывать.
 - `frontend/.env` — менять ничего не нужно: в примере уже адрес бэкенда и публичный ключ Supabase для входа.
 
-### 3. Backend (терминал 1)
+#### 3. Backend (терминал 1)
 
 ```bash
 cd backend
@@ -47,7 +59,7 @@ npm run start:dev
 
 База в Supabase уже настроена: миграции и `npm run db:seed` для общей базы **не запускать** — сид перезаписывает остатки блюд. Настройка своей базы — в [backend/README.md](backend/README.md).
 
-### 4. Frontend (терминал 2)
+#### 4. Frontend (терминал 2)
 
 ```bash
 cd frontend

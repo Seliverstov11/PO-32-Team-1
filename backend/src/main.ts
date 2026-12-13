@@ -5,7 +5,16 @@ import { NestFactory } from '@nestjs/core'
 import { AppModule } from './app.module'
 import { corsOrigins } from './common/cors'
 
+function checkEnv(): void {
+  const log = new Logger('Env')
+  for (const key of ['DATABASE_URL', 'DIRECT_URL', 'SUPABASE_URL']) {
+    const value = process.env[key] ?? ''
+    if (!value || /PROJECT|PASSWORD|REGION/.test(value)) log.error(`${key} не заполнен в backend/.env`)
+  }
+}
+
 async function bootstrap() {
+  checkEnv()
   const app = await NestFactory.create(AppModule)
   app.enableCors({ origin: corsOrigins(), allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'] })
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
