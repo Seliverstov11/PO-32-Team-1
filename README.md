@@ -15,21 +15,15 @@
 
 ## Запуск проекта
 
-Нужны [Node.js](https://nodejs.org) LTS (20.19+ или 22.12+, npm ставится вместе с ним) и Git. Бэкенд и фронтенд запускаются отдельно, в двух терминалах.
+Бэкенд и фронтенд запускаются одним скриптом в одном окне: он создаёт `.env`, ставит зависимости, проверяет настройки и открывает кассу в браузере.
 
-### Быстрый запуск (Windows)
+### Что нужно
 
-1. Установить [Node.js](https://nodejs.org) LTS и Git, клонировать репозиторий (шаг 1 ниже).
-2. Дважды щёлкнуть `start-windows.bat`. При первом запуске он создаст оба `.env` и откроет `backend/.env` в Блокноте — вставить `DATABASE_URL` и `DIRECT_URL` (их выдаёт Backend-разработчик), сохранить и запустить снова.
-3. Скрипт сам ставит зависимости, проверяет настройки, запускает бэкенд и фронтенд в одном окне и открывает http://localhost:5173. Остановка — `Ctrl + C` или закрыть окно.
+- [Node.js](https://nodejs.org) LTS 22.12+ (подойдёт и 20.19+), npm ставится вместе с ним;
+- Git;
+- строки подключения к базе `DATABASE_URL` и `DIRECT_URL` — их выдаёт Backend-разработчик. В чаты и коммиты не выкладывать.
 
-`check-windows.bat` — только проверка: `.env`, часы компьютера, связь с Supabase, тестовый вход, база, профиль сотрудника, и если бэкенд запущен — `/auth/me` и CORS. Каждая ошибка выводится с подсказкой. На Linux/macOS то же самое: `node scripts/start.mjs` и `node scripts/check.mjs`.
-
-Если вход не работает: запустить `check-windows.bat` при работающем бэкенде; причина отказа в токене также пишется в окне бэкенда строкой «Токен отклонён: …».
-
-### Запуск вручную
-
-#### 1. Клонировать репозиторий
+Клонировать репозиторий (работаем в ветке `dev`):
 
 ```bash
 git clone https://github.com/Seliverstov11/PO-32-Team-1.git
@@ -37,42 +31,41 @@ cd PO-32-Team-1
 git checkout dev
 ```
 
-#### 2. Файлы `.env`
+### Windows
 
-Файлы `.env` не хранятся в git. Создайте их из примеров:
+1. Дважды щёлкнуть `start-windows.bat` в корне репозитория.
+2. При первом запуске скрипт создаст `backend/.env` и `frontend/.env` и откроет `backend/.env` в Блокноте. Вставить `DATABASE_URL` и `DIRECT_URL`, сохранить, закрыть окно скрипта и снова запустить `start-windows.bat`.
+3. Дальше всё само: установка зависимостей (первый раз — несколько минут), проверка, запуск бэкенда и фронтенда, браузер с http://localhost:5173.
 
-| Linux / macOS / PowerShell | Windows `cmd` |
-| --- | --- |
-| `cp backend/.env.example backend/.env` | `copy backend\.env.example backend\.env` |
-| `cp frontend/.env.example frontend/.env` | `copy frontend\.env.example frontend\.env` |
+Остановка — `Ctrl + C` в окне скрипта или просто закрыть окно.
 
-- `backend/.env` — строки подключения Supabase (`DATABASE_URL`, `DIRECT_URL`); `SUPABASE_URL` уже указан в примере. Доступы выдаёт Backend-разработчик, в чаты и коммиты их не выкладывать.
-- `frontend/.env` — менять ничего не нужно: в примере уже адрес бэкенда и публичный ключ Supabase для входа.
+`check-windows.bat` — только проверка, без запуска.
 
-#### 3. Backend (терминал 1)
+### Linux / macOS
 
 ```bash
-cd backend
-npm install
-npm run start:dev
+node scripts/start.mjs
 ```
 
-База в Supabase уже настроена: миграции и `npm run db:seed` для общей базы **не запускать** — сид перезаписывает остатки блюд. Настройка своей базы — в [backend/README.md](backend/README.md).
+При первом запуске скрипт создаст `backend/.env` и `frontend/.env` и остановится: вписать в `backend/.env` значения `DATABASE_URL` и `DIRECT_URL` и запустить команду снова. Дальше — как в Windows: зависимости, проверка, оба сервера в одном терминале, браузер с http://localhost:5173. Остановка — `Ctrl + C`.
 
-#### 4. Frontend (терминал 2)
+Только проверка, без запуска: `node scripts/check.mjs`.
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+### Проверка
+
+Скрипт проверки показывает каждый пункт с ✓ / ✗ и подсказкой, что исправить:
+
+- версия Node.js, заполненность `backend/.env` и `frontend/.env`, установленные зависимости;
+- связь с Supabase и точность часов компьютера (сбитые часы ломают вход);
+- тестовый вход кассиром, подключение к базе, профиль сотрудника;
+- если бэкенд запущен — `/auth/me` и CORS.
+
+`start` запускает проверку сам; при ошибках серверы всё равно стартуют, чтобы было видно, что именно сломано.
 
 ### Адреса
 
-- Frontend: http://localhost:5173
-- Backend API: http://localhost:3000
-
-Остановка — `Ctrl + C` в каждом терминале.
+- Касса (фронтенд): http://localhost:5173
+- Backend API: http://localhost:3000 (проверка: http://localhost:3000/health)
 
 ### Вход
 
@@ -86,10 +79,46 @@ npm run dev
 
 Новый сотрудник: Supabase → Authentication → Users → Add user (email, пароль, Auto Confirm User), затем строка в таблице `profiles`: `id` = UID пользователя, `full_name`, `role_id` из таблицы `roles`. Роль и статус потом меняются в разделе «Настройки».
 
-### Windows: частые проблемы
+### Если не работает
 
-- PowerShell пишет «выполнение сценариев отключено» — один раз выполнить `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` или запускать команды из `cmd`.
-- После обновления открывается старая версия страницы — `Ctrl + Shift + R` (старую версию держит service worker PWA).
+| Что видно | Что делать |
+| --- | --- |
+| «Сервер кассы не отвечает» на форме входа | бэкенд не запущен или упал — смотреть строки `backend` в окне скрипта |
+| «Сервер кассы не принял вход» | причина — в окне скрипта, строка `Токен отклонён: …` (не тот `SUPABASE_URL`, сбитые часы, лишний `SUPABASE_JWT_SECRET`) |
+| «Неверный email или пароль» | проверить учётные данные; тестовые — в таблице выше |
+| `Port 5173 is already in use` | закрыть другое окно с кассой или `npm run dev` |
+| Windows: «Node.js not found» | установить Node.js LTS и перезапустить `start-windows.bat` |
+| PowerShell: «выполнение сценариев отключено» | запускать `.bat` двойным щелчком или из `cmd`; либо один раз `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
+| После обновления открылась старая версия | `Ctrl + Shift + R` (старую версию держит service worker PWA) |
+
+В любой непонятной ситуации — запустить проверку при работающем бэкенде.
+
+### Запуск вручную (два терминала)
+
+Если скрипт не подходит:
+
+```bash
+cp backend/.env.example backend/.env     # Windows cmd: copy backend\.env.example backend\.env
+cp frontend/.env.example frontend/.env   # Windows cmd: copy frontend\.env.example frontend\.env
+```
+
+В `backend/.env` вписать `DATABASE_URL` и `DIRECT_URL`; `SUPABASE_URL` и весь `frontend/.env` уже заполнены. `.env` создаются до `npm install` — без них установка бэкенда падает.
+
+```bash
+# терминал 1
+cd backend
+npm install
+npm run start:dev
+```
+
+```bash
+# терминал 2
+cd frontend
+npm install
+npm run dev
+```
+
+База в Supabase уже настроена: миграции и `npm run db:seed` для общей базы **не запускать** — сид перезаписывает остатки блюд. Настройка своей базы — в [backend/README.md](backend/README.md).
 
 ## Деплой на Render
 
