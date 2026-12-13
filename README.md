@@ -132,6 +132,10 @@ npm run dev
 
 Все адреса и ключи задаются переменными окружения, код при переезде не меняется.
 
+Быстрый способ — Blueprint: Render → New → Blueprint → репозиторий, ветка `dev`. Файл `render.yaml` создаст оба сервиса (`peremena-api`, `peremena-kassa`); вручную вводятся только `DATABASE_URL` и `DIRECT_URL`. Если Render выдал адрес с суффиксом, поправить `CORS_ORIGIN` у бэкенда и `VITE_API_URL` у фронтенда. Бесплатный сервис засыпает через 15 минут простоя, первый запрос после этого идёт около минуты.
+
+Вручную:
+
 **Backend — Web Service**, Root Directory `backend`:
 - Build Command: `npm install && npm run build`
 - Start Command: `npm start`

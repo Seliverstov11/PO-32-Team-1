@@ -1,0 +1,56 @@
+services:
+  - type: web
+    name: peremena-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build && npx prisma migrate deploy
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: SUPABASE_URL
+        value: https://bbdklturryhlffpdexfw.supabase.co
+      - key: BUSINESS_TIMEZONE
+        value: Asia/Almaty
+      - key: AUTH_DISABLED
+        value: "false"
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: CORS_ORIGIN
+        value: https://peremena-kassa.onrender.com
+
+  - type: web
+    name: peremena-kassa
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    headers:
+      - path: /sw.js
+        name: Cache-Control
+        value: no-cache
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_URL
+        value: https://peremena-api.onrender.com
+      - key: VITE_SUPABASE_URL
+        value: https://bbdklturryhlffpdexfw.supabase.co
+      - key: VITE_SUPABASE_ANON_KEY
+        value: sb_publishable_Gbn1m73xMB965snK1jBIcQ_EoadtZPR
