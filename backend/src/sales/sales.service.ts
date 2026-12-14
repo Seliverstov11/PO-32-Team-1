@@ -204,11 +204,11 @@ export class SalesService {
     user: AuthUser,
   ): Promise<{ sale: SaleDetailView; created: boolean }> {
     const idempotencyKey = this.key(header, dto.idempotencyKey)
-    const prior = await this.prisma.sale.findUnique({ where: { idempotencyKey }, include: SALE_INCLUDE })
-    if (prior) return { sale: this.toDetail(prior), created: false }
-
     const quantities = new Map<string, number>()
     for (const i of dto.items) quantities.set(i.dishId, (quantities.get(i.dishId) ?? 0) + i.quantity)
+    const prior = await this.prisma.sale.findUnique({ where: { idempotencyKey }, include: SALE_INCLUDE })
+    if (prior) return { sale: this.toDetail(this.sameSale(prior, dto.paymentMethod, quantities)), created: false }
+
     const dishes = await this.prisma.dish.findMany({ where: { id: { in: [...quantities.keys()] } } })
     const missing = [...quantities.keys()].filter((id) => !dishes.some((d) => d.id === id))
     if (missing.length) throw new BadRequestException(`Блюдо не найдено: ${missing.join(', ')}`)
@@ -247,12 +247,17 @@ export class SalesService {
         }
       })
     } catch (e) {
-      if (!hasPrismaCode(e, 'P2002')) throw e
+      if (!hasPrismaCode(e, 'P2002')) {
+        this.logger.error(`Продажа ${idempotencyKey} не сохранена: ${e instanceof Error ? e.message : String(e)}`)
+        throw e
+      }
       created = false
     }
 
-    const sale = await this.find(idempotencyKey)
+    let sale = await this.find(idempotencyKey)
+    if (!created) sale = this.sameSale(sale, dto.paymentMethod, quantities)
     if (created) {
+      this.logger.log(`Продажа №${sale.number} сохранена: ${total} ₸, ${lines.length} поз.`)
       this.realtime.emit('sales:new', this.toView(sale))
       this.syncKitchen(lines.map((l) => l.dishId))
     }
@@ -295,6 +300,17 @@ export class SalesService {
       this.syncKitchen(fresh.items.map((i) => i.dishId).filter((id): id is string => id !== null))
     }
     return this.toDetail(fresh)
+  }
+
+  private sameSale(sale: SaleRow, method: PaymentMethod, quantities: Map<string, number>): SaleRow {
+    const stored = new Map<string, number>()
+    for (const i of sale.items) if (i.dishId) stored.set(i.dishId, (stored.get(i.dishId) ?? 0) + i.quantity)
+    const same =
+      sale.paymentMethod === method &&
+      stored.size === quantities.size &&
+      [...quantities].every(([id, q]) => stored.get(id) === q)
+    if (!same) throw new ConflictException('Idempotency-Key уже использован для другой продажи')
+    return sale
   }
 
   private syncKitchen(dishIds: string[]): void {
