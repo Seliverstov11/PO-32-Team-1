@@ -1,7 +1,7 @@
 import type { CatalogDish, Category, Dish, KitchenOverview } from '../types'
 
 export const CATEGORY_COLORS: Record<Category, string> = {
-  Первые: '#DC2626',
+  Первое: '#DC2626',
   Горячее: '#EA580C',
   Гарниры: '#CA8A04',
   Салаты: '#16A34A',
@@ -13,7 +13,7 @@ export const CATEGORY_COLORS: Record<Category, string> = {
 export const COMBO_ID = 9
 
 export const DEMO_DISHES: Dish[] = [
-  { id: 1, category: 'Первые', name: 'Борщ домашний', description: 'со сметаной · 300 мл', price: 750, stock: 18, sold: 32, available: true },
+  { id: 1, category: 'Первое', name: 'Борщ домашний', description: 'со сметаной · 300 мл', price: 750, stock: 18, sold: 32, available: true },
   { id: 2, category: 'Горячее', name: 'Плов узбекский', description: 'с говядиной · 320 г', price: 1350, stock: 22, sold: 41, available: true },
   { id: 3, category: 'Горячее', name: 'Котлета домашняя', description: 'говядина/курица · 120 г', price: 850, stock: 4, sold: 36, available: true },
   { id: 4, category: 'Горячее', name: 'Гуляш с подливой', description: 'говядина · 180 г', price: 1250, stock: 11, sold: 19, available: true },
@@ -25,7 +25,7 @@ export const DEMO_DISHES: Dish[] = [
 ]
 
 export const DEMO_CATALOG: CatalogDish[] = [
-  { id: 10, category: 'Первые', name: 'Лагман', description: 'с говядиной · 350 мл', price: 1100 },
+  { id: 10, category: 'Первое', name: 'Лагман', description: 'с говядиной · 350 мл', price: 1100 },
   { id: 11, category: 'Горячее', name: 'Манты', description: '4 шт. · со сметаной', price: 1200 },
   { id: 12, category: 'Салаты', name: 'Салат овощной', description: 'огурцы, помидоры · 150 г', price: 550 },
   { id: 13, category: 'Напитки', name: 'Чай чёрный', description: 'с лимоном · 250 мл', price: 150 },
