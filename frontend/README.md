@@ -95,7 +95,7 @@ npm run dev
 | GET   | `/sales/:id` | подробности чека (id или `Idempotency-Key` продажи) |
 | POST  | `/sales/:key/cancel` | `{ reason, createdAt }` + `Idempotency-Key`: возврат |
 
-Тело `POST /sales`: `idempotencyKey`, `paymentMethod` (`cash` / `kaspi`), `receivedAmount`, `items[]` (`dishId`, `quantity`), `createdAt`. Итог и сдачу пересчитывает сервер.
+Тело `POST /sales`: `idempotencyKey`, `paymentMethod` (`cash` / `kaspi`), `receivedAmount`, `items[]` (`dishId`, `quantity`, `unitPrice` — цена на экране), `createdAt`, `menuAt` (когда загружено меню). Если цену поменяли, пока касса была открыта или офлайн, сервер примет чек по цене, которую видел покупатель. Меню на кассе тихо обновляется каждые 5 минут и при возврате на вкладку. Итог и сдачу пересчитывает сервер.
 
 Блюдо в `/dishes` содержит также `sold` и `available`.
 

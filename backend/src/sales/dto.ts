@@ -29,6 +29,12 @@ export class SaleItemDto {
   @Min(1)
   @Max(100)
   quantity: number
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10_000_000)
+  unitPrice?: number
 }
 
 export class CreateSaleDto {
@@ -54,6 +60,10 @@ export class CreateSaleDto {
   @IsOptional()
   @IsDateString()
   createdAt?: string
+
+  @IsOptional()
+  @IsDateString()
+  menuAt?: string
 }
 
 export class ListSalesQuery {

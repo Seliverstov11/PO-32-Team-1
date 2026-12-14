@@ -10,6 +10,7 @@ import { useAuth } from './store/useAuth'
 import { isOnline, useStore } from './store/useStore'
 
 const RETRY_SYNC_MS = 30_000
+const MENU_REFRESH_MS = 5 * 60_000
 
 function syncQueued() {
   const s = useStore.getState()
@@ -36,7 +37,17 @@ function Workspace({ user }: { user: AuthUser }) {
     void ready.then(() => Promise.all([loadMenu(), seesKitchen ? loadKitchen() : undefined]))
     void refreshQueue().then(syncQueued)
     const timer = setInterval(syncQueued, RETRY_SYNC_MS)
-    return () => clearInterval(timer)
+    const refresh = () => {
+      const s = useStore.getState()
+      if (isOnline(s) && !s.paying && document.visibilityState === 'visible') void s.loadMenu(true)
+    }
+    const menuTimer = setInterval(refresh, MENU_REFRESH_MS)
+    addEventListener('focus', refresh)
+    return () => {
+      clearInterval(timer)
+      clearInterval(menuTimer)
+      removeEventListener('focus', refresh)
+    }
   }, [loadMenu, loadKitchen, refreshQueue, seesKitchen])
 
   useEffect(() => {

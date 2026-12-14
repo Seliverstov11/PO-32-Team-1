@@ -166,6 +166,39 @@ describe('Продажи', { skip: url ? false : 'нужен TEST_DATABASE_URL �
     assert.equal(cookSale.status, 403)
   })
 
+  test('чек по цене кассы принимается, если цена действовала после загрузки меню', async () => {
+    const menuAt = new Date(Date.now() - 10 * 60_000).toISOString()
+    await db.query('UPDATE dishes SET price = 900 WHERE id = $1', [dish])
+    try {
+      const body = sale({ items: [{ dishId: dish, quantity: 1, unitPrice: 700 }], receivedAmount: 700, menuAt })
+      const res = await post(body)
+      assert.equal(res.status, 201)
+      const view = await res.json()
+      assert.equal(view.total, 700)
+      const line = await db.query(
+        `SELECT i.unit_price FROM order_items i JOIN sales s ON s.id = i.sale_id WHERE s.idempotency_key = $1`,
+        [body.idempotencyKey],
+      )
+      assert.equal(Number(line.rows[0].unit_price), 700)
+
+      const fresh = await post(sale({ items: [{ dishId: dish, quantity: 1, unitPrice: 900 }], receivedAmount: 900 }))
+      assert.equal(fresh.status, 201)
+
+      const fake = await post(sale({ items: [{ dishId: dish, quantity: 1, unitPrice: 1 }], menuAt }))
+      assert.equal(fake.status, 400)
+      assert.match((await fake.json()).message, /не действовала/)
+
+      const late = await post(
+        sale({ items: [{ dishId: dish, quantity: 1, unitPrice: 700 }], menuAt: new Date(Date.now() + 60_000).toISOString() }),
+      )
+      assert.equal(late.status, 201)
+      const history = await db.query('SELECT old_price, new_price FROM dish_price_history WHERE dish_id = $1', [dish])
+      assert.deepEqual(history.rows.map((r) => [Number(r.old_price), Number(r.new_price)]), [[700, 900]])
+    } finally {
+      await db.query('UPDATE dishes SET price = 700 WHERE id = $1', [dish])
+    }
+  })
+
   test('сокет без токена получает auth:error, с токеном — события после сохранения', async () => {
     const { io } = await import('socket.io-client')
     const anon = io(base, { transports: ['websocket'], reconnection: false })

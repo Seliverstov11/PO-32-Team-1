@@ -27,8 +27,9 @@ export interface SalePayload {
   idempotencyKey: string
   paymentMethod: PayMethod
   receivedAmount: number
-  items: { dishId: number; quantity: number }[]
+  items: { dishId: number; quantity: number; unitPrice?: number }[]
   createdAt: string
+  menuAt?: string
 }
 
 export interface RestockOp {

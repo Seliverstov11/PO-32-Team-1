@@ -19,6 +19,8 @@ import type { CancelSaleDto, CreateSaleDto, ListSalesQuery, PaymentMethod } from
 
 const PAGE_SIZE = 30
 const OFFLINE_GAP_MS = 60_000
+const PRICE_LOOKBACK_MS = 7 * 24 * 3_600_000
+const PRICE_SLACK_MS = 60_000
 
 export type SaleStatus = 'completed' | 'cancelled'
 
@@ -213,9 +215,21 @@ export class SalesService {
     const missing = [...quantities.keys()].filter((id) => !dishes.some((d) => d.id === id))
     if (missing.length) throw new BadRequestException(`Блюдо не найдено: ${missing.join(', ')}`)
 
+    const seen = this.seenPrices(dto)
+    const createdAt = this.clientTime(dto.createdAt)
+    const allowed = await this.allowedPrices(dishes, dto.menuAt ? new Date(dto.menuAt) : createdAt, createdAt)
     const lines = dishes.map((d) => {
       const quantity = quantities.get(d.id)!
-      const unitPrice = Math.round(Number(d.price))
+      const current = Math.round(Number(d.price))
+      const shown = seen.get(d.id)
+      let unitPrice = current
+      if (shown !== undefined && shown !== current) {
+        if (!allowed.get(d.id)?.has(shown)) {
+          throw new BadRequestException(`Цена «${d.name}» в чеке ${shown} ₸ не действовала, сейчас ${current} ₸. Обновите меню`)
+        }
+        unitPrice = shown
+        this.logger.warn(`Продажа ${idempotencyKey}: «${d.name}» по цене кассы ${shown} ₸ (сейчас ${current} ₸)`)
+      }
       return { dishId: d.id, dishName: d.name, quantity, unitPrice, lineTotal: unitPrice * quantity }
     })
     const total = lines.reduce((n, l) => n + l.lineTotal, 0)
@@ -238,7 +252,7 @@ export class SalesService {
             totalAmount: total,
             receivedAmount,
             changeAmount,
-            createdAt: this.clientTime(dto.createdAt),
+            createdAt,
             items: { create: lines },
           },
         })
@@ -300,6 +314,39 @@ export class SalesService {
       this.syncKitchen(fresh.items.map((i) => i.dishId).filter((id): id is string => id !== null))
     }
     return this.toDetail(fresh)
+  }
+
+  private seenPrices(dto: CreateSaleDto): Map<string, number> {
+    const seen = new Map<string, number>()
+    for (const i of dto.items) {
+      if (i.unitPrice === undefined) continue
+      const prior = seen.get(i.dishId)
+      if (prior !== undefined && prior !== i.unitPrice) {
+        throw new BadRequestException('У одного блюда в чеке разные цены')
+      }
+      seen.set(i.dishId, i.unitPrice)
+    }
+    return seen
+  }
+
+  private async allowedPrices(
+    dishes: { id: string }[],
+    menuAt: Date,
+    createdAt: Date,
+  ): Promise<Map<string, Set<number>>> {
+    const earliest = Date.now() - PRICE_LOOKBACK_MS
+    const from = new Date(Math.max(earliest, Math.min(menuAt.getTime(), createdAt.getTime()) - PRICE_SLACK_MS))
+    const changes = await this.prisma.dishPriceChange.findMany({
+      where: { dishId: { in: dishes.map((d) => d.id) }, changedAt: { gte: from } },
+    })
+    const allowed = new Map<string, Set<number>>()
+    for (const c of changes) {
+      const set = allowed.get(c.dishId) ?? new Set<number>()
+      set.add(Math.round(Number(c.oldPrice)))
+      set.add(Math.round(Number(c.newPrice)))
+      allowed.set(c.dishId, set)
+    }
+    return allowed
   }
 
   private sameSale(sale: SaleRow, method: PaymentMethod, quantities: Map<string, number>): SaleRow {

@@ -38,6 +38,7 @@ interface SyncResult {
 
 interface KassaState {
   dishes: Dish[]
+  menuAt: string | null
   menuStatus: LoadStatus
   menuError: string | null
   kitchen: KitchenOverview | null
@@ -67,7 +68,7 @@ interface KassaState {
   localSales: SaleDetail[]
 
   notify: (text: string, kind?: ToastKind) => void
-  loadMenu: () => Promise<void>
+  loadMenu: (quiet?: boolean) => Promise<void>
   loadKitchen: () => Promise<void>
   loadCatalog: () => Promise<void>
   addToCart: (id: number) => void
@@ -176,10 +177,10 @@ export const useStore = create<KassaState>()(
           else patchSale(op.saleKey, { cancelQueued: false })
           return
         }
-        const { idempotencyKey, paymentMethod, receivedAmount, items, createdAt } = op
+        const { idempotencyKey, paymentMethod, receivedAmount, items, createdAt, menuAt } = op
         const offline = Date.now() - new Date(createdAt).getTime() > OFFLINE_GAP_MS
         if (hasApi) {
-          const sale = await api.createSale({ idempotencyKey, paymentMethod, receivedAmount, items, createdAt })
+          const sale = await api.createSale({ idempotencyKey, paymentMethod, receivedAmount, items, createdAt, menuAt })
           if (sale) {
             get().applySale(sale)
             return
@@ -258,6 +259,7 @@ export const useStore = create<KassaState>()(
 
       return {
         dishes: [],
+        menuAt: null,
         menuStatus: 'idle',
         menuError: null,
         kitchen: null,
@@ -288,19 +290,20 @@ export const useStore = create<KassaState>()(
 
         notify: (text, kind = 'info') => set({ toast: { text, kind, key: Date.now() } }),
 
-        loadMenu: async () => {
+        loadMenu: async (quiet = false) => {
           if (!hasApi) {
             set((s) => ({ dishes: s.dishes.length ? s.dishes : DEMO_DISHES, menuStatus: 'ready', menuError: null }))
             return
           }
-          set({ menuStatus: 'loading', menuError: null })
+          set(get().dishes.length ? { menuError: null } : { menuStatus: 'loading', menuError: null })
+          const menuAt = new Date().toISOString()
           try {
             const dishes = (await api.getDishes()).map(normalizeDish)
-            set({ dishes, menuStatus: 'ready' })
+            set({ dishes, menuAt, menuStatus: 'ready' })
           } catch (e) {
             if (get().dishes.length) {
               set({ menuStatus: 'ready' })
-              get().notify('Меню из сохранённой копии: ' + errorMessage(e), 'error')
+              if (!quiet) get().notify('Меню из сохранённой копии: ' + errorMessage(e), 'error')
             } else {
               set({ menuStatus: 'error', menuError: errorMessage(e) })
             }
@@ -383,8 +386,9 @@ export const useStore = create<KassaState>()(
             idempotencyKey: crypto.randomUUID(),
             paymentMethod: s.method,
             receivedAmount: s.method === 'cash' ? s.received : total,
-            items: s.cart.map((l) => ({ dishId: l.id, quantity: l.qty })),
+            items: s.cart.map((l) => ({ dishId: l.id, quantity: l.qty, unitPrice: findDish(s, l.id)?.price })),
             createdAt,
+            ...(s.menuAt ? { menuAt: s.menuAt } : {}),
           }
           const lines = s.cart.flatMap((l) => {
             const d = findDish(s, l.id)
@@ -678,6 +682,7 @@ export const useStore = create<KassaState>()(
       storage: createJSONStorage(() => idbStorage),
       partialize: (s) => ({
         dishes: s.dishes,
+        menuAt: s.menuAt,
         kitchen: s.kitchen,
         cart: s.cart,
         method: s.method,
@@ -692,6 +697,7 @@ export const useStore = create<KassaState>()(
         return {
           ...p,
           dishes: (p.dishes ?? []).map(normalizeDish),
+          menuAt: p.menuAt ?? null,
           journal: p.journal ?? [],
           journalCounts: p.journalCounts ?? NO_COUNTS,
           localSales: p.localSales ?? [],
