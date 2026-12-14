@@ -1,6 +1,9 @@
 import { io } from 'socket.io-client'
 import type { Dish, KitchenOverview, SaleSummary } from '../types'
 import { API_URL, hasApi } from './api'
+import { accessToken, authEnabled, refreshSession } from './auth'
+
+const RETRY_MS = 5_000
 
 export type StockUpdate = (Pick<Dish, 'id' | 'stock'> & Partial<Pick<Dish, 'sold' | 'available'>>)[]
 
@@ -12,6 +15,8 @@ export interface RealtimeHandlers {
   onKitchen: (overview: KitchenOverview) => void
   onSale: (sale: ServerSale) => void
   onReconnect: () => void
+  onConnect?: () => void
+  onAuthError?: (message: string) => void
 }
 
 type ServerListener = (event: string) => void
@@ -34,14 +39,39 @@ export function emitLocal(event: string): void {
 
 export function connectRealtime(handlers: RealtimeHandlers): () => void {
   if (!hasApi) return () => {}
-  const socket = io(API_URL, { transports: ['websocket'] })
+  const socket = io(API_URL, {
+    transports: ['websocket'],
+    auth: (cb) => {
+      void accessToken().then(
+        (token) => cb(token ? { token } : {}),
+        () => cb({}),
+      )
+    },
+  })
   let connected = false
+  let closed = false
+  let warned = false
+  let retry: ReturnType<typeof setTimeout> | undefined
   socket.on('connect', () => {
     if (connected) {
       handlers.onReconnect()
       for (const l of listeners) l('reconnect')
     }
     connected = true
+    warned = false
+    handlers.onConnect?.()
+  })
+  socket.on('auth:error', (e: { status?: number; message?: string }) => {
+    if (!warned) handlers.onAuthError?.(e.message ?? 'Нет доступа к обновлениям')
+    warned = true
+    if (authEnabled && e.status === 401) void refreshSession()
+  })
+  socket.on('disconnect', (reason) => {
+    if (closed || reason !== 'io server disconnect') return
+    clearTimeout(retry)
+    retry = setTimeout(() => {
+      if (!closed) socket.connect()
+    }, RETRY_MS)
   })
   socket.onAny((event: string) => {
     for (const l of listeners) l(event)
@@ -52,6 +82,8 @@ export function connectRealtime(handlers: RealtimeHandlers): () => void {
   socket.on('sales:new', handlers.onSale)
   socket.on('sales:updated', handlers.onSale)
   return () => {
+    closed = true
+    clearTimeout(retry)
     socket.disconnect()
   }
 }

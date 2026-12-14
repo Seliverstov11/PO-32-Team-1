@@ -50,7 +50,11 @@ function messageForStatus(status: number): string {
 async function serverMessage(res: Response): Promise<string> {
   try {
     const body = (await res.json()) as { message?: unknown }
+    if (Array.isArray(body.message)) body.message = body.message.filter((m) => typeof m === 'string').join('; ')
     if (res.status === 409 && typeof body.message === 'string') return body.message
+    if (res.status >= 500 && typeof body.message === 'string' && body.message !== 'Internal server error') {
+      return `${messageForStatus(res.status)}: ${body.message}`
+    }
     if (res.status === 403 && typeof body.message === 'string' && body.message !== 'Недостаточно прав') return body.message
     if ((res.status === 400 || res.status === 404) && typeof body.message === 'string') return body.message
   } catch {

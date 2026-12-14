@@ -343,3 +343,4 @@ input.search{background:var(--alt);border:1px solid var(--border);border-radius:
 .phone{border:0;border-radius:0;box-shadow:none;padding:0 16px;width:100%}
 .top .btn.sm{margin-left:auto}
 }
+.danger-text{color:var(--danger)}

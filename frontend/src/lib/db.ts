@@ -42,6 +42,7 @@ export interface Rejected {
 export interface FlushResult {
   sent: number
   rejected: Rejected[]
+  error?: unknown
 }
 
 export async function flushOutbox(
@@ -56,7 +57,10 @@ export async function flushOutbox(
       await send(op)
       result.sent++
     } catch (e) {
-      if (!canDrop(op, e)) throw e
+      if (!canDrop(op, e)) {
+        result.error = e
+        return result
+      }
       result.rejected.push({ op, error: e })
     }
     await db.delete('outbox', op.idempotencyKey)

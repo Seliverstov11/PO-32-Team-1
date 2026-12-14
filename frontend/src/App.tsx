@@ -7,7 +7,14 @@ import { connectRealtime } from './lib/realtime'
 import { screenFromHash, screensFor } from './screens'
 import { Login } from './screens/Login'
 import { useAuth } from './store/useAuth'
-import { useStore } from './store/useStore'
+import { isOnline, useStore } from './store/useStore'
+
+const RETRY_SYNC_MS = 30_000
+
+function syncQueued() {
+  const s = useStore.getState()
+  if (s.queue > 0 && isOnline(s) && !s.syncing) void s.sync()
+}
 
 function Workspace({ user }: { user: AuthUser }) {
   const [screen, setScreen] = useState(() => screenFromHash(user.role))
@@ -27,7 +34,9 @@ function Workspace({ user }: { user: AuthUser }) {
       ? Promise.resolve()
       : new Promise<void>((resolve) => useStore.persist.onFinishHydration(() => resolve()))
     void ready.then(() => Promise.all([loadMenu(), seesKitchen ? loadKitchen() : undefined]))
-    void refreshQueue()
+    void refreshQueue().then(syncQueued)
+    const timer = setInterval(syncQueued, RETRY_SYNC_MS)
+    return () => clearInterval(timer)
   }, [loadMenu, loadKitchen, refreshQueue, seesKitchen])
 
   useEffect(() => {
@@ -63,6 +72,8 @@ function Workspace({ user }: { user: AuthUser }) {
         onDish: applyDish,
         onKitchen: applyKitchen,
         onSale: applySale,
+        onConnect: syncQueued,
+        onAuthError: (message) => useStore.getState().notify('Нет обновлений в реальном времени: ' + message, 'error'),
         onReconnect: () => {
           void loadMenu()
           if (seesKitchen) void loadKitchen()

@@ -33,6 +33,7 @@ interface SyncResult {
   sent: number
   failed: boolean
   rejected: number
+  error?: string
 }
 
 interface KassaState {
@@ -107,7 +108,7 @@ const isToday = (sale: Pick<SaleSummary, 'createdAt'>) => businessDate(new Date(
 const queuedSales = (s: Pick<KassaState, 'journal' | 'localSales'>) =>
   s.localSales.filter(
     (l) =>
-      (!hasApi || l.sync === 'queued') && isToday(l) && !s.journal.some((j) => j.idempotencyKey === l.idempotencyKey),
+      (!hasApi || l.sync !== 'synced') && isToday(l) && !s.journal.some((j) => j.idempotencyKey === l.idempotencyKey),
   )
 
 export const journalRows = (s: Pick<KassaState, 'journal' | 'localSales' | 'journalFilter'>): SaleSummary[] =>
@@ -118,7 +119,7 @@ export const journalRows = (s: Pick<KassaState, 'journal' | 'localSales' | 'jour
 export const journalCounts = (
   s: Pick<KassaState, 'journal' | 'localSales' | 'journalCounts'>,
 ): Record<JournalFilter, number> => {
-  const queued = queuedSales(s)
+  const queued = queuedSales(s).filter((q) => q.sync !== 'rejected')
   return {
     all: s.journalCounts.all + queued.length,
     cash: s.journalCounts.cash + queued.filter((q) => q.paymentMethod === 'cash').length,
@@ -142,10 +143,9 @@ export const findDish = (s: Pick<KassaState, 'dishes'>, id: number) => s.dishes.
 export const cartTotal = (s: Pick<KassaState, 'dishes' | 'cart'>) =>
   s.cart.reduce((sum, l) => sum + (findDish(s, l.id)?.price ?? 0) * l.qty, 0)
 
-const canDrop = (op: OutboxOp, e: unknown) => {
-  if (op.kind === 'restock' || op.kind === 'availability') return isRejected(e)
+export const canDrop = (op: OutboxOp, e: unknown) => {
   if (op.kind === 'cancel') return isRejected(e) || (e instanceof ApiError && e.status === 403)
-  return false
+  return isRejected(e)
 }
 
 let running: Promise<SyncResult> | null = null
@@ -189,12 +189,23 @@ export const useStore = create<KassaState>()(
       }
 
       const reportRejected = (rejected: Rejected[]) => {
+        const sales = rejected.filter((r) => r.op.kind === undefined || r.op.kind === 'sale')
+        for (const r of sales) patchSale(r.op.idempotencyKey, { sync: 'rejected', rejectReason: errorMessage(r.error) })
+        if (sales.length) {
+          get().notify(
+            (sales.length > 1 ? `Сервер не принял чеков: ${sales.length}. ` : 'Сервер не принял чек: ') +
+              errorMessage(sales[0].error) +
+              '. Он отмечен в «Чеках»',
+            'error',
+          )
+          void get().loadMenu()
+        }
         const cancels = rejected.filter((r) => r.op.kind === 'cancel')
         if (cancels.length) {
           get().notify('Отмена чека не принята: ' + errorMessage(cancels[0].error), 'error')
           void get().loadJournal()
         }
-        if (cancels.length < rejected.length) {
+        if (cancels.length + sales.length < rejected.length) {
           get().notify('Сервер отклонил изменения кухни, данные обновлены', 'error')
           void get().loadMenu()
         }
@@ -207,7 +218,7 @@ export const useStore = create<KassaState>()(
         }
         const result = await get().sync()
         if (result.rejected) return { note: '', ok: false }
-        return { note: result.failed ? ' · Сервер недоступен, отправим позже' : '', ok: true }
+        return { note: result.failed ? ` · Не отправлено (${result.error}), повторим автоматически` : '', ok: true }
       }
 
       const queueKitchenOp = async (op: KitchenOp, apply: () => void): Promise<boolean> => {
@@ -225,18 +236,24 @@ export const useStore = create<KassaState>()(
         set({ syncing: true })
         let sent = 0
         let failed = false
+        let error: string | undefined
         let rejected: Rejected[] = []
         try {
           const result = await flushOutbox(sendOp, canDrop)
           sent = result.sent
           rejected = result.rejected
-        } catch {
+          if (result.error !== undefined) {
+            failed = true
+            error = errorMessage(result.error)
+          }
+        } catch (e) {
           failed = true
+          error = errorMessage(e)
         }
         set({ syncing: false })
         await get().refreshQueue()
         if (rejected.length) reportRejected(rejected)
-        return { sent, failed, rejected: rejected.length }
+        return { sent, failed, rejected: rejected.length, error }
       }
 
       return {
@@ -414,9 +431,13 @@ export const useStore = create<KassaState>()(
             cart: [],
             received: 0,
           })
-          const { note } = await deliver()
+          const { note, ok } = await deliver()
           set({ paying: false })
-          get().notify(`Чек #${s.checkNo} пробит` + (change ? ` · Сдача ${money(change)}` : '') + note, 'success')
+          const mine = get().localSales.find((l) => l.idempotencyKey === sale.idempotencyKey)
+          if (mine?.sync === 'rejected') return
+          const text = `Чек #${s.checkNo} пробит` + (change ? ` · Сдача ${money(change)}` : '') + note
+          if (ok) get().notify(text, 'success')
+          else get().notify(text + ' · Сервер не принял более ранний чек, он отмечен в «Чеках»', 'error')
         },
 
         restock: async (id, amount = RESTOCK_BATCH) => {
@@ -582,7 +603,7 @@ export const useStore = create<KassaState>()(
 
         getSale: async (sale) => {
           const local = get().localSales.find((l) => l.idempotencyKey === sale.idempotencyKey)
-          if (local && (!hasApi || local.sync === 'queued')) return local
+          if (local && (!hasApi || local.sync !== 'synced')) return local
           try {
             const detail: SaleDetail = { ...(await api.getSale(sale.id)), sync: 'synced' }
             detail.idempotencyKey ??= detail.id
@@ -596,7 +617,7 @@ export const useStore = create<KassaState>()(
         },
 
         cancelSale: async (sale, reason) => {
-          if (sale.status === 'cancelled' || sale.cancelQueued) return false
+          if (sale.status === 'cancelled' || sale.cancelQueued || sale.sync === 'rejected') return false
           const op: CancelOp = {
             kind: 'cancel',
             idempotencyKey: crypto.randomUUID(),

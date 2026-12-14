@@ -58,7 +58,7 @@ export function SaleDialog({ sale, cancel, onClose }: Props) {
 
   const finalReason = reason === 'other' ? other.trim() : reason
   const view = detail ? { ...detail, ...current, cancellation: detail.cancellation } : null
-  const cancelled = view?.status === 'cancelled'
+  const cancelled = view?.status === 'cancelled' || view?.sync === 'rejected'
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -100,6 +100,11 @@ export function SaleDialog({ sale, cancel, onClose }: Props) {
           <div className="sp" />
           <SaleStatusChip sale={view} />
         </div>
+        {view.sync === 'rejected' && (
+          <p className="sub danger-text" role="alert">
+            Сервер не принял чек: {view.rejectReason ?? 'неизвестная ошибка'}. Пробейте заказ заново или верните деньги.
+          </p>
+        )}
         <table className="rc-lines">
           <thead>
             <tr>

@@ -70,7 +70,7 @@ export function Checks() {
         <span className="sum num">{money(r.total)}</span>
         <button
           className="mini stop"
-          disabled={r.status === 'cancelled'}
+          disabled={r.status === 'cancelled' || r.sync === 'rejected'}
           onClick={() => setOpen({ sale: r, cancel: true })}
         >
           Возврат

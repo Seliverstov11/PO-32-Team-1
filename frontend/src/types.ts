@@ -61,7 +61,7 @@ export type OutboxOp = ({ kind?: 'sale' } & SalePayload) | KitchenOp | CancelOp
 
 export type SaleStatus = 'completed' | 'cancelled'
 
-export type SaleSync = 'synced' | 'queued'
+export type SaleSync = 'synced' | 'queued' | 'rejected'
 
 export type JournalFilter = 'all' | PayMethod
 
@@ -88,6 +88,7 @@ export interface SaleSummary {
   offline: boolean
   cashier: string | null
   cancelQueued?: boolean
+  rejectReason?: string
 }
 
 export interface SaleCancellation {
