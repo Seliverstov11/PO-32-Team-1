@@ -81,7 +81,7 @@ node scripts/start.mjs
 
 | Роль | Email | Пароль | Разделы |
 | --- | --- | --- | --- |
-| Заведующая | выдаёт Backend-разработчик | — | все |
+| Заведующая | `manager@peremena.test` | `Manager-9285fabe` | все |
 | Кассир | `cashier@peremena.test` | `Peremena-a74f25` | Касса, Чеки, Настройки |
 | Повар | `cook@peremena.test` | `Peremena-a74f25` | Кухня, Рецепты, Настройки |
 
