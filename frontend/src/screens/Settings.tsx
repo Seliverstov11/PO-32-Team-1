@@ -569,17 +569,30 @@ function SyncCard() {
   const online = useStore(isOnline)
   const queue = useStore((s) => s.queue)
   const syncing = useStore((s) => s.syncing)
+  const forced = useStore((s) => s.forcedOffline)
   const sync = useStore((s) => s.sync)
+  const role = useAuth((s) => s.user?.role)
   const [result, setResult] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   const run = async () => {
+    setBusy(true)
+    setResult(null)
     const r = await sync()
+    const s = useStore.getState()
+    await Promise.all([
+      s.loadMenu(true),
+      role !== 'cashier' ? s.loadKitchen() : undefined,
+      role !== 'cook' ? s.loadJournal() : undefined,
+    ])
+    emitLocal('reconnect')
+    setBusy(false)
     setFailed(r.failed || r.rejected > 0)
-    if (r.failed) setResult('Не удалось отправить: нет связи с сервером. Операции остались в очереди')
+    if (r.failed) setResult(`Не удалось отправить очередь: ${r.error ?? 'нет связи с сервером'}. Операции остались на устройстве`)
     else if (r.rejected)
       setResult(`Сервер отклонил ${r.rejected} ${plural(r.rejected, ['операцию', 'операции', 'операций'])}`)
-    else setResult(r.sent ? `Отправлено: ${r.sent}` : 'Очередь пуста, всё синхронизировано')
+    else setResult((r.sent ? `Отправлено: ${r.sent}. ` : '') + 'Данные обновлены с сервера')
   }
 
   return (
@@ -609,8 +622,13 @@ function SyncCard() {
           {result}
         </p>
       )}
-      <button className="btn soft" disabled={!online || syncing || !hasApi} onClick={() => void run()}>
-        {syncing ? 'Синхронизация…' : 'Синхронизировать сейчас'}
+      {forced && (
+        <p className="muted" role="status">
+          Включён демонстрационный офлайн — нажмите «Офлайн» в шапке, чтобы вернуть связь
+        </p>
+      )}
+      <button className="btn soft" disabled={!online || syncing || busy || !hasApi} onClick={() => void run()}>
+        {syncing || busy ? 'Синхронизация…' : 'Синхронизировать сейчас'}
       </button>
     </section>
   )
