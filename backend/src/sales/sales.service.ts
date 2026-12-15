@@ -253,7 +253,7 @@ export class SalesService {
             receivedAmount,
             changeAmount,
             createdAt,
-            items: { create: lines },
+            items: { create: lines.map(({ lineTotal: _, ...item }) => item) },
           },
         })
         for (const l of lines) {
