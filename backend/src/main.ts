@@ -2,6 +2,7 @@ import 'dotenv/config'
 import 'reflect-metadata'
 import { Logger, ValidationPipe } from '@nestjs/common'
 import { NestFactory } from '@nestjs/core'
+import type { NextFunction, Request, Response } from 'express'
 import { AppModule } from './app.module'
 import { corsOrigins } from './common/cors'
 
@@ -16,6 +17,13 @@ function checkEnv(): void {
 async function bootstrap() {
   checkEnv()
   const app = await NestFactory.create(AppModule)
+  const http = new Logger('HTTP')
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.on('finish', () => {
+      if (res.statusCode >= 400) http.warn(`${req.method} ${req.originalUrl} → ${res.statusCode}`)
+    })
+    next()
+  })
   app.enableCors({ origin: corsOrigins(), allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'] })
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   app.enableShutdownHooks()
