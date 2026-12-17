@@ -7,6 +7,7 @@ import type { Prisma } from '../generated/prisma/client'
 import { PrismaService } from '../prisma/prisma.service'
 import { RealtimeGateway } from '../realtime/realtime.gateway'
 import { SettingsService } from '../settings/settings.service'
+import { StockService } from '../stock/stock.service'
 import type { AddToMenuDto, AvailabilityDto, RestockDto } from './dto'
 
 export type StockState = 'ok' | 'low' | 'stop'
@@ -35,6 +36,7 @@ export class KitchenService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly realtime: RealtimeGateway,
+    private readonly stock: StockService,
   ) {}
 
   private toView(d: DishWithCategory, sold: number, threshold: number): DishView {
@@ -183,16 +185,17 @@ export class KitchenService {
 
   async restock(dishId: string, dto: RestockDto, key: string | undefined, user: AuthUser): Promise<DishView> {
     const idempotencyKey = key ?? randomUUID()
+    let touched: string[] = []
     if (!(await this.assertPriorOp(idempotencyKey, 'restock', dishId))) {
       await this.view(dishId)
       const amount = dto.amount ?? (await this.settings.number('restock_default'))
       try {
-        await this.prisma.$transaction(async (tx) => {
+        touched = await this.prisma.$transaction(async (tx) => {
           const dish = await tx.dish.update({
             where: { id: dishId },
             data: { availableQuantity: { increment: amount } },
           })
-          await tx.kitchenOperation.create({
+          const op = await tx.kitchenOperation.create({
             data: {
               idempotencyKey,
               type: 'restock',
@@ -205,6 +208,7 @@ export class KitchenService {
               clientCreatedAt: this.clientTime(dto.createdAt),
             },
           })
+          return this.stock.cook(tx, dishId, amount, op.id, user)
         })
       } catch (e) {
         if (!hasPrismaCode(e, 'P2002')) throw e
@@ -212,6 +216,7 @@ export class KitchenService {
     }
     const view = await this.view(dishId)
     this.broadcast([view])
+    await this.stock.broadcast(touched)
     return view
   }
 

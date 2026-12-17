@@ -6,9 +6,8 @@ import type { Prisma } from '../generated/prisma/client'
 import { KitchenService } from '../kitchen/kitchen.service'
 import { PrismaService } from '../prisma/prisma.service'
 import { RealtimeGateway } from '../realtime/realtime.gateway'
-import type { CreateDishDto, TechCardDto, Unit } from './dto'
-
-const UNIT_SCALE: Record<Unit, number> = { kg: 1000, l: 1000, pcs: 1 }
+import { dec, isUnit, lineCost, money2, num, perPortion, portionCost, type Unit } from '../stock/quantity'
+import type { CreateDishDto, TechCardDto } from './dto'
 
 const CARD_INCLUDE = {
   items: { include: { ingredient: true }, orderBy: { sortOrder: 'asc' } },
@@ -19,12 +18,15 @@ type CardRow = Prisma.TechCardGetPayload<{ include: typeof CARD_INCLUDE }>
 type DishRow = Prisma.DishGetPayload<{ include: { category: true; techCard: { include: typeof CARD_INCLUDE } } }>
 
 export interface TechCardLineView {
-  ingredientId: string
+  ingredientId: string | null
+  stocked: boolean
   name: string
   unit: Unit
   unitCost: number
   quantity: number
+  perPortion: number
   cost: number
+  stock: number | null
 }
 
 export interface Economics {
@@ -49,29 +51,32 @@ export interface TechCardView extends Economics {
   dish: Pick<RecipeDishView, 'id' | 'name' | 'category' | 'price' | 'description'>
   exists: boolean
   outputGrams: number | null
+  batchPortions: number
   notes: string
   items: TechCardLineView[]
   updatedAt: string | null
   updatedBy: string | null
 }
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100
-}
+type CardLine = CardRow['items'][number]
 
-function lineCost(quantity: number, unit: Unit, unitCost: number): number {
-  return (quantity / UNIT_SCALE[unit]) * unitCost
+function source(i: CardLine): { name: string; unit: Unit; unitCost: Prisma.Decimal } {
+  if (i.ingredient) return { name: i.ingredient.name, unit: i.ingredient.unit as Unit, unitCost: i.ingredient.unitCost }
+  return { name: i.name ?? '', unit: (i.unit ?? 'kg') as Unit, unitCost: i.unitCost ?? dec(0) }
 }
 
 function economics(price: number, card: CardRow | null): Economics {
   if (!card?.items.length) return { cost: null, margin: null, marginPct: null }
-  const raw = card.items.reduce(
-    (sum, i) => sum + lineCost(Number(i.quantity), i.ingredient.unit as Unit, Number(i.ingredient.unitCost)),
-    0,
+  const cost = portionCost(
+    card.items.map((i) => ({ quantity: i.quantity, ...source(i) })),
+    card.batchPortions,
   )
-  const cost = round2(raw)
-  const margin = round2(price - cost)
-  return { cost, margin, marginPct: price > 0 ? Math.round((margin / price) * 1000) / 10 : null }
+  const margin = money2(dec(price).sub(cost))
+  return {
+    cost: cost.toNumber(),
+    margin: margin.toNumber(),
+    marginPct: price > 0 ? margin.div(price).mul(100).toDecimalPlaces(1).toNumber() : null,
+  }
 }
 
 @Injectable()
@@ -117,11 +122,6 @@ export class RecipesService {
     }
   }
 
-  async ingredients() {
-    const rows = await this.prisma.ingredient.findMany({ orderBy: { name: 'asc' } })
-    return rows.map((r) => ({ id: r.id, name: r.name, unit: r.unit as Unit, unitCost: Number(r.unitCost) }))
-  }
-
   async categories() {
     const rows = await this.prisma.category.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } })
     return rows.map((c) => ({ id: c.id, name: c.name }))
@@ -139,18 +139,20 @@ export class RecipesService {
       dish: { id: dish.id, name: dish.name, category: dish.category.name, price, description: dish.description ?? '' },
       exists: card !== null,
       outputGrams: card?.outputGrams ?? null,
+      batchPortions: card?.batchPortions ?? 1,
       notes: card?.notes ?? '',
       items: (card?.items ?? []).map((i) => {
-        const unit = i.ingredient.unit as Unit
-        const quantity = Number(i.quantity)
-        const unitCost = Number(i.ingredient.unitCost)
+        const src = source(i)
         return {
           ingredientId: i.ingredientId,
-          name: i.ingredient.name,
-          unit,
-          unitCost,
-          quantity,
-          cost: round2(lineCost(quantity, unit, unitCost)),
+          stocked: i.ingredient !== null,
+          name: src.name,
+          unit: src.unit,
+          unitCost: src.unitCost.toNumber(),
+          quantity: i.quantity.toNumber(),
+          perPortion: perPortion(i.quantity, card!.batchPortions).toNumber(),
+          cost: money2(lineCost(i.quantity, src.unit, src.unitCost)).toNumber(),
+          stock: num(i.ingredient?.stock),
         }
       }),
       updatedAt: card?.updatedAt.toISOString() ?? null,
@@ -170,23 +172,18 @@ export class RecipesService {
     }
   }
 
-  private async resolveIngredient(tx: Prisma.TransactionClient, item: TechCardDto['items'][number]): Promise<string> {
+  private async lineData(tx: Prisma.TransactionClient, item: TechCardDto['items'][number]) {
     const name = item.name.trim().replace(/\s+/g, ' ')
-    const found = item.ingredientId
-      ? await tx.ingredient.findUnique({ where: { id: item.ingredientId } })
-      : await tx.ingredient.findFirst({ where: { name: { equals: name, mode: 'insensitive' } } })
-    if (item.ingredientId && !found) throw new NotFoundException(`Ингредиент «${name}» не найден`)
-    if (!found) {
-      const created = await tx.ingredient.create({ data: { name, unit: item.unit, unitCost: item.unitCost } })
-      return created.id
+    if (!item.ingredientId) {
+      if (!isUnit(item.unit)) throw new BadRequestException(`Неизвестная единица «${item.unit}»`)
+      return { ingredientId: null, name, unit: item.unit, unitCost: money2(item.unitCost) }
     }
+    const found = await tx.ingredient.findUnique({ where: { id: item.ingredientId } })
+    if (!found || !found.isActive) throw new NotFoundException(`Складской ингредиент «${name}» не найден`)
     if (found.unit !== item.unit) {
-      throw new BadRequestException(`Ингредиент «${found.name}» учитывается в другой единице`)
+      throw new BadRequestException(`«${found.name}» на складе учитывается в ${found.unit}, а не в ${item.unit}`)
     }
-    if (Number(found.unitCost) !== item.unitCost) {
-      await tx.ingredient.update({ where: { id: found.id }, data: { unitCost: item.unitCost } })
-    }
-    return found.id
+    return { ingredientId: found.id, name: null, unit: null, unitCost: null }
   }
 
   async save(dishId: string, dto: TechCardDto, user: AuthUser): Promise<TechCardView> {
@@ -195,17 +192,23 @@ export class RecipesService {
     if (!dish) throw new NotFoundException('Блюдо не найдено')
     try {
       await this.prisma.$transaction(async (tx) => {
-        const ids: string[] = []
-        for (const item of dto.items) ids.push(await this.resolveIngredient(tx, item))
+        const lines: Awaited<ReturnType<RecipesService['lineData']>>[] = []
+        for (const item of dto.items) lines.push(await this.lineData(tx, item))
+        const ids = lines.map((l) => l.ingredientId).filter((id): id is string => id !== null)
         if (new Set(ids).size !== ids.length) throw new BadRequestException('Один ингредиент указан дважды')
-        const data = { outputGrams: dto.outputGrams ?? null, notes: dto.notes?.trim() || null, updatedById: user.id }
+        const data = {
+          outputGrams: dto.outputGrams ?? null,
+          notes: dto.notes?.trim() || null,
+          updatedById: user.id,
+          ...(dto.batchPortions ? { batchPortions: dto.batchPortions } : {}),
+        }
         const card = await tx.techCard.upsert({ where: { dishId }, create: { dishId, ...data }, update: data })
         await tx.techCardItem.deleteMany({ where: { techCardId: card.id } })
         await tx.techCardItem.createMany({
           data: dto.items.map((item, i) => ({
             techCardId: card.id,
-            ingredientId: ids[i],
-            quantity: item.quantity,
+            ...lines[i],
+            quantity: dec(item.quantity),
             sortOrder: i,
           })),
         })

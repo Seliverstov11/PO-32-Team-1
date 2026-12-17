@@ -15,9 +15,10 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator'
+import { UNITS, type Unit } from '../stock/quantity'
 
-export const UNITS = ['kg', 'l', 'pcs'] as const
-export type Unit = (typeof UNITS)[number]
+export { UNITS, type Unit }
+
 
 export class TechCardItemDto {
   @IsOptional()
@@ -37,9 +38,9 @@ export class TechCardItemDto {
   @Max(1_000_000)
   unitCost: number
 
-  @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
-  @Min(0.01)
-  @Max(10_000)
+  @IsNumber({ maxDecimalPlaces: 3, allowNaN: false, allowInfinity: false })
+  @Min(0.001)
+  @Max(1_000_000)
   quantity: number
 }
 
@@ -49,6 +50,12 @@ export class TechCardDto {
   @Min(1)
   @Max(5000)
   outputGrams?: number | null
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  batchPortions?: number
 
   @IsOptional()
   @IsString()

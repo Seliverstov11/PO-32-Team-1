@@ -14,12 +14,6 @@ export class RecipesController {
     return this.recipes.menu(query.date)
   }
 
-  @Get('ingredients')
-  @Roles(...RECIPES_VIEW)
-  ingredients() {
-    return this.recipes.ingredients()
-  }
-
   @Get('categories')
   @Roles(...RECIPES_VIEW)
   categories() {
