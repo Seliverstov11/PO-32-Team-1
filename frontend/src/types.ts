@@ -169,10 +169,10 @@ export interface TechCardLine {
   stocked?: boolean
   name: string
   unit: Unit
-  unitCost: number
+  unitCost?: number | null
   quantity: number
   perPortion?: number
-  cost?: number
+  cost?: number | null
   stock?: number | null
 }
 

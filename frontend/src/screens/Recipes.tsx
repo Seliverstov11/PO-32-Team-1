@@ -92,9 +92,9 @@ function CardView({ card, onEdit }: { card: TechCard; onEdit: () => void }) {
                 {i.stocked === false && <small className="muted"> · не со склада</small>}
               </td>
               <td className="num">
-                {moneyExact(i.unitCost)}/{UNIT_LABEL[i.unit]}
+                {i.unitCost === null || i.unitCost === undefined ? '—' : `${moneyExact(i.unitCost)}/${UNIT_LABEL[i.unit]}`}
               </td>
-              <td className="num">{moneyExact(Math.round(((i.cost ?? 0) / batch) * 100) / 100)}</td>
+              <td className="num">{i.cost === null || i.cost === undefined ? '—' : moneyExact(Math.round((i.cost / batch) * 100) / 100)}</td>
             </tr>
           ))}
         </tbody>

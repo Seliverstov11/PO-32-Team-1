@@ -16,7 +16,7 @@ interface Row {
   ingredientId?: string
   name: string
   unit: Unit
-  unitCost: string
+  unitCost: number | null
   quantity: string
 }
 
@@ -31,7 +31,7 @@ function toRow(line?: TechCardLine): Row {
     ingredientId: line?.ingredientId ?? undefined,
     name: line?.name ?? '',
     unit: line?.unit ?? 'kg',
-    unitCost: line ? String(line.unitCost).replace('.', ',') : '',
+    unitCost: line?.ingredientId ? (line.unitCost ?? null) : null,
     quantity: line ? String(line.quantity).replace('.', ',') : '',
   }
 }
@@ -39,10 +39,6 @@ function toRow(line?: TechCardLine): Row {
 function parse(v: string): number {
   const t = v.trim().replace(/\s/g, '').replace(',', '.')
   return t === '' ? NaN : Number(t)
-}
-
-function twoDecimals(n: number): boolean {
-  return Math.abs(Math.round(n * 100) - n * 100) < 1e-6
 }
 
 function threeDecimals(n: number): boolean {
@@ -55,11 +51,9 @@ function perPortion(q: number, batch: number): string {
 
 function rowErrors(row: Row, dup: boolean) {
   const qty = parse(row.quantity)
-  const cost = parse(row.unitCost)
   return {
     name: row.name.trim().length < 2 || dup,
     quantity: !(qty >= 0.001 && qty <= 1_000_000 && threeDecimals(qty)),
-    unitCost: !(cost >= 0 && cost <= 1_000_000 && twoDecimals(cost)),
   }
 }
 
@@ -83,14 +77,14 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
   const batchValue = Number(batch)
   const batchOk = Number.isInteger(batchValue) && batchValue >= 1 && batchValue <= 1000
   const portions = batchOk ? batchValue : 1
-  const valid = rows.length > 0 && outputOk && batchOk && errors.every((e) => !e.name && !e.quantity && !e.unitCost)
+  const valid = rows.length > 0 && outputOk && batchOk && errors.every((e) => !e.name && !e.quantity)
 
   const costs = rows.map((r) => {
     const q = parse(r.quantity)
-    const c = parse(r.unitCost)
-    return q > 0 && c >= 0 ? lineCost(q, r.unit, c) : 0
+    return q > 0 && r.unitCost !== null ? lineCost(q, r.unit, r.unitCost) : null
   })
-  const batchTotal = costs.reduce((a, b) => a + b, 0)
+  const unpriced = rows.filter((r) => r.name.trim() && r.unitCost === null).length
+  const batchTotal = costs.reduce<number>((a, b) => a + (b ?? 0), 0)
   const total = Math.round((batchTotal / portions) * 100) / 100
   const margin = card.dish.price - total
 
@@ -104,10 +98,10 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
         name,
         ingredientId: match.id,
         unit: match.unit,
-        unitCost: String(match.unitCost).replace('.', ','),
+        unitCost: match.unitCost,
       })
     } else {
-      patch(row.key, { name, ingredientId: undefined })
+      patch(row.key, { name, ingredientId: undefined, unitCost: null })
     }
   }
 
@@ -124,7 +118,6 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
           ingredientId: r.ingredientId,
           name: r.name.trim(),
           unit: r.unit,
-          unitCost: parse(r.unitCost),
           quantity: parse(r.quantity),
         })),
       })
@@ -165,7 +158,7 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
         <div className="tcr head" role="row">
           <span role="columnheader">Ингредиент</span>
           <span role="columnheader">Ед. закупки</span>
-          <span role="columnheader">Цена за ед., ₸</span>
+          <span role="columnheader">Цена закупки</span>
           <span role="columnheader">{portions > 1 ? `Закладка на ${portions} порц.` : 'Норма на порцию'}</span>
           <span role="columnheader">{portions > 1 ? 'Стоимость партии' : 'Стоимость'}</span>
           <span role="columnheader" className="sr">
@@ -198,18 +191,12 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
                   </option>
                 ))}
               </select>
-              <label className="unitin">
-                <input
-                  aria-label={`Цена за ${UNIT_LABEL[r.unit]}`}
-                  inputMode="decimal"
-                  value={r.unitCost}
-                  disabled={r.ingredientId !== undefined}
-                  title={r.ingredientId ? 'Средняя закупочная цена со склада' : undefined}
-                  aria-invalid={touched && err.unitCost}
-                  onChange={(e) => patch(r.key, { unitCost: e.target.value })}
-                />
-                <small>₸/{UNIT_LABEL[r.unit]}</small>
-              </label>
+              <span
+                className={'tcprice num' + (r.unitCost === null ? ' muted' : '')}
+                title={r.unitCost === null ? 'Продукта нет на складе: цену задаёт заведующая при поступлении' : 'Средняя закупочная цена со склада'}
+              >
+                {r.unitCost === null ? 'нет на складе' : `${moneyExact(r.unitCost)}/${UNIT_LABEL[r.unit]}`}
+              </span>
               <div className="tcq">
                 <label className="unitin">
                   <input
@@ -227,7 +214,7 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
                   </small>
                 )}
               </div>
-              <b className="num cost">{moneyExact(costs[i])}</b>
+              <b className="num cost">{costs[i] === null ? '—' : moneyExact(costs[i]!)}</b>
               <button
                 type="button"
                 className="mini stop"
@@ -249,10 +236,15 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
       >
         + Ингредиент
       </button>
+      <p className="sub">
+        Цены берутся со склада — их задаёт заведующая при поступлении продуктов. Продукт, которого нет на складе, не
+        входит в себестоимость и не списывается
+        {unpriced > 0 ? ` (сейчас таких: ${unpriced})` : ''}.
+      </p>
       {touched && !valid && (
         <p className="err" role="alert">
           Проверьте выделенные поля: название от 2 символов без повторов, количество больше 0 (до 3 знаков после
-          запятой), цена не меньше 0 (до 2 знаков), выход партии — от 1 до 1000 порций.
+          запятой), выход партии — от 1 до 1000 порций.
         </p>
       )}
       <div className="frow">
