@@ -376,6 +376,12 @@ export const useStore = create<KassaState>()(
             s.notify(`«${stopped.name}» сейчас недоступно, уберите из чека`, 'error')
             return
           }
+          const over = s.cart.find((l) => (findDish(s, l.id)?.stock ?? 0) < l.qty)
+          if (over) {
+            const d = findDish(s, over.id)
+            s.notify(`«${d?.name ?? 'Блюдо'}»: в наличии ${Math.max(0, d?.stock ?? 0)} порц., уменьшите количество`, 'error')
+            return
+          }
           if (s.method === 'cash' && s.received < total) {
             s.notify(`Не хватает ${money(total - s.received)}`, 'error')
             return

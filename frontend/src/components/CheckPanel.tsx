@@ -1,6 +1,8 @@
 import { CASH_PRESETS } from '../data/seed'
+import { api } from '../lib/api'
 import { money, plural } from '../lib/format'
-import { cartTotal, findDish, useStore } from '../store/useStore'
+import { useRemote } from '../lib/useRemote'
+import { cartTotal, findDish, isOnline, useStore } from '../store/useStore'
 import type { PayMethod } from '../types'
 
 const METHODS: { id: PayMethod; title: string }[] = [
@@ -8,12 +10,17 @@ const METHODS: { id: PayMethod; title: string }[] = [
   { id: 'kaspi', title: 'Kaspi' },
 ]
 
+const SHIFT_EVENTS = ['shift:changed']
+
 export function CheckPanel() {
   const s = useStore()
   const total = cartTotal(s)
   const portions = s.cart.reduce((n, l) => n + l.qty, 0)
   const short = s.method === 'cash' && s.received < total
-  const disabled = !s.cart.length || short || s.paying
+  const shift = useRemote(api.getCurrentShift, SHIFT_EVENTS)
+  const noShift = isOnline(s) && !shift.stale && shift.data !== null && !shift.data.shift
+  const overStock = s.cart.find((l) => (findDish(s, l.id)?.stock ?? 0) < l.qty)
+  const disabled = !s.cart.length || short || s.paying || noShift || !!overStock
 
   return (
     <aside className="card check" aria-label="Текущий чек">
@@ -106,6 +113,12 @@ export function CheckPanel() {
         <span>Итого к оплате</span>
         <b className="num">{money(total)}</b>
       </div>
+      {noShift && <p className="err">Смена не открыта — продажи заблокированы. Откройте смену в «Настройках».</p>}
+      {!noShift && overStock && (
+        <p className="err">
+          «{findDish(s, overStock.id)?.name ?? 'Блюдо'}»: в наличии {Math.max(0, findDish(s, overStock.id)?.stock ?? 0)} порц.
+        </p>
+      )}
       <button
         className={'btn block big' + (s.method === 'kaspi' ? ' kaspi' : '')}
         disabled={disabled}
