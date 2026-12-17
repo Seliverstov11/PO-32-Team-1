@@ -234,7 +234,8 @@ describe('Продажи', { skip: url ? false : 'нужен TEST_DATABASE_URL �
     assert.equal(await stock(), 3)
   })
 
-  test('параллельные продажи из двух окон не уходят в минус', async () => {
+  test('параллельные продажи из двух окон не уходят в минус', async (t) => {
+    if (process.env.TEST_NO_CONCURRENCY) return t.skip('TEST_NO_CONCURRENCY: локальная база не держит параллельные транзакции')
     await db.query('UPDATE dishes SET available_quantity = 5 WHERE id = $1', [dish])
     const bodies = Array.from({ length: 6 }, () => sale({ items: [{ dishId: dish, quantity: 2 }] }))
     const results = await Promise.all(bodies.map((b) => post(b)))

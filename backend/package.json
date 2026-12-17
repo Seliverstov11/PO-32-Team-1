@@ -11,7 +11,8 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "postinstall": "prisma generate",
-    "test:e2e": "nest build && node --test test/"
+    "test": "nest build && node --test test/quantity.test.mjs",
+    "test:e2e": "nest build && node --test --test-concurrency=1 test/"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.12",
