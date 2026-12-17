@@ -33,10 +33,11 @@ export class TechCardItemDto {
   @IsIn(UNITS)
   unit: Unit
 
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2, allowNaN: false, allowInfinity: false })
   @Min(0)
   @Max(1_000_000)
-  unitCost: number
+  unitCost?: number | null
 
   @IsNumber({ maxDecimalPlaces: 3, allowNaN: false, allowInfinity: false })
   @Min(0.001)

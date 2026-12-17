@@ -22,10 +22,10 @@ export interface TechCardLineView {
   stocked: boolean
   name: string
   unit: Unit
-  unitCost: number
+  unitCost: number | null
   quantity: number
   perPortion: number
-  cost: number
+  cost: number | null
   stock: number | null
 }
 
@@ -33,6 +33,7 @@ export interface Economics {
   cost: number | null
   margin: number | null
   marginPct: number | null
+  unpriced: number
 }
 
 export interface RecipeDishView extends Economics {
@@ -60,22 +61,22 @@ export interface TechCardView extends Economics {
 
 type CardLine = CardRow['items'][number]
 
-function source(i: CardLine): { name: string; unit: Unit; unitCost: Prisma.Decimal } {
+function source(i: CardLine): { name: string; unit: Unit; unitCost: Prisma.Decimal | null } {
   if (i.ingredient) return { name: i.ingredient.name, unit: i.ingredient.unit as Unit, unitCost: i.ingredient.unitCost }
-  return { name: i.name ?? '', unit: (i.unit ?? 'kg') as Unit, unitCost: i.unitCost ?? dec(0) }
+  return { name: i.name ?? '', unit: (i.unit ?? 'kg') as Unit, unitCost: i.unitCost }
 }
 
 function economics(price: number, card: CardRow | null): Economics {
-  if (!card?.items.length) return { cost: null, margin: null, marginPct: null }
-  const cost = portionCost(
-    card.items.map((i) => ({ quantity: i.quantity, ...source(i) })),
-    card.batchPortions,
-  )
+  if (!card?.items.length) return { cost: null, margin: null, marginPct: null, unpriced: 0 }
+  const lines = card.items.map((i) => ({ quantity: i.quantity, ...source(i) }))
+  const priced = lines.flatMap((l) => (l.unitCost === null ? [] : [{ ...l, unitCost: l.unitCost }]))
+  const cost = portionCost(priced, card.batchPortions)
   const margin = money2(dec(price).sub(cost))
   return {
     cost: cost.toNumber(),
     margin: margin.toNumber(),
     marginPct: price > 0 ? margin.div(price).mul(100).toDecimalPlaces(1).toNumber() : null,
+    unpriced: lines.length - priced.length,
   }
 }
 
@@ -148,10 +149,10 @@ export class RecipesService {
           stocked: i.ingredient !== null,
           name: src.name,
           unit: src.unit,
-          unitCost: src.unitCost.toNumber(),
+          unitCost: num(src.unitCost),
           quantity: i.quantity.toNumber(),
           perPortion: perPortion(i.quantity, card!.batchPortions).toNumber(),
-          cost: money2(lineCost(i.quantity, src.unit, src.unitCost)).toNumber(),
+          cost: src.unitCost === null ? null : money2(lineCost(i.quantity, src.unit, src.unitCost)).toNumber(),
           stock: num(i.ingredient?.stock),
         }
       }),
@@ -172,11 +173,15 @@ export class RecipesService {
     }
   }
 
-  private async lineData(tx: Prisma.TransactionClient, item: TechCardDto['items'][number]) {
+  private async lineData(
+    tx: Prisma.TransactionClient,
+    item: TechCardDto['items'][number],
+    previous: Map<string, Prisma.Decimal | null>,
+  ) {
     const name = item.name.trim().replace(/\s+/g, ' ')
     if (!item.ingredientId) {
       if (!isUnit(item.unit)) throw new BadRequestException(`Неизвестная единица «${item.unit}»`)
-      return { ingredientId: null, name, unit: item.unit, unitCost: money2(item.unitCost) }
+      return { ingredientId: null, name, unit: item.unit, unitCost: previous.get(`${name.toLowerCase()}|${item.unit}`) ?? null }
     }
     const found = await tx.ingredient.findUnique({ where: { id: item.ingredientId } })
     if (!found || !found.isActive) throw new NotFoundException(`Складской ингредиент «${name}» не найден`)
@@ -192,8 +197,10 @@ export class RecipesService {
     if (!dish) throw new NotFoundException('Блюдо не найдено')
     try {
       await this.prisma.$transaction(async (tx) => {
+        const old = await tx.techCardItem.findMany({ where: { techCard: { dishId }, ingredientId: null } })
+        const previous = new Map(old.map((o) => [`${(o.name ?? '').toLowerCase()}|${o.unit}`, o.unitCost]))
         const lines: Awaited<ReturnType<RecipesService['lineData']>>[] = []
-        for (const item of dto.items) lines.push(await this.lineData(tx, item))
+        for (const item of dto.items) lines.push(await this.lineData(tx, item, previous))
         const ids = lines.map((l) => l.ingredientId).filter((id): id is string => id !== null)
         if (new Set(ids).size !== ids.length) throw new BadRequestException('Один ингредиент указан дважды')
         const data = {
