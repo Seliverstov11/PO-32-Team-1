@@ -12,6 +12,13 @@ import type {
   MovementType,
   Shift,
   StaffMember,
+  StockIngredientPayload,
+  StockItem,
+  StockOperation,
+  SupplyPayload,
+  SupplyRequest,
+  SupplyStatus,
+  ReceiptPayload,
   NewDishPayload,
   RecipeDish,
   RecipeMenu,
@@ -162,6 +169,23 @@ export const api = {
   getStaff: () => request<StaffMember[]>('/staff'),
   updateStaff: (id: string, patch: { role?: Role; isActive?: boolean }) =>
     request<StaffMember>(`/staff/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  getStock: () => request<StockItem[]>('/ingredients?all=true'),
+  createStockItem: (body: StockIngredientPayload) =>
+    request<StockItem>('/ingredients', { method: 'POST', body: JSON.stringify(body) }),
+  updateStockItem: (id: string, body: StockIngredientPayload) =>
+    request<StockItem>(`/ingredients/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  getStockOperations: (limit = 30) => request<{ items: StockOperation[]; next: string | null }>('/stock/operations?limit=' + limit),
+  receipt: (body: ReceiptPayload, key: string) =>
+    request<StockOperation>('/stock/receipts', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body) }),
+  adjust: (body: { reason: string; items: { ingredientId: string; actual: number }[] }, key: string) =>
+    request<StockOperation>('/stock/adjustments', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body) }),
+  writeoff: (body: { reason: string; items: { ingredientId: string; quantity: number }[] }, key: string) =>
+    request<StockOperation>('/stock/writeoffs', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body) }),
+  getSupplyRequests: () => request<SupplyRequest[]>('/supply-requests'),
+  createSupplyRequest: (body: SupplyPayload, key: string) =>
+    request<SupplyRequest>('/supply-requests', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(body) }),
+  setSupplyStatus: (id: string, status: Extract<SupplyStatus, 'review' | 'approved' | 'rejected' | 'done'>, comment?: string) =>
+    request<SupplyRequest>(`/supply-requests/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status, comment }) }),
   getCurrentShift: () => request<{ shift: Shift | null }>('/shifts/current'),
   getShifts: (limit = 10) => request<Shift[]>('/shifts?limit=' + limit),
   openShift: (openingCash: number, key: string) =>

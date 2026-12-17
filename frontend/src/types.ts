@@ -317,3 +317,98 @@ export interface MobileReport {
     urgent: number
   }
 }
+
+export interface StockItem {
+  id: string
+  name: string
+  unit: Unit
+  unitTitle: string
+  baseUnit: string
+  unitCost: number
+  stock: number
+  minStock: number | null
+  low: boolean
+  out: boolean
+  active: boolean
+  usedInCards: number
+  updatedAt: string
+}
+
+export type StockOpType = 'receipt' | 'adjustment' | 'writeoff' | 'cooking'
+
+export interface StockMovement {
+  id: string
+  ingredientId: string
+  name: string
+  unit: Unit
+  quantity: number
+  balanceAfter: number
+  unitCost: number | null
+  requestItemId: string | null
+}
+
+export interface StockOperation {
+  id: string
+  idempotencyKey: string
+  type: StockOpType
+  reason: string | null
+  by: string | null
+  requestId: string | null
+  requestNumber: number | null
+  kitchenOperationId: string | null
+  dishId: string | null
+  dishName: string | null
+  portions: number | null
+  createdAt: string
+  movements: StockMovement[]
+}
+
+export interface StockIngredientPayload {
+  name?: string
+  unit?: Unit
+  unitCost?: number
+  minStock?: number | null
+  active?: boolean
+}
+
+export type SupplyStatus = 'new' | 'review' | 'approved' | 'rejected' | 'partial' | 'done'
+
+export interface SupplyItem {
+  id: string
+  ingredientId: string | null
+  name: string
+  unit: Unit
+  unitTitle: string
+  quantity: number
+  received: number
+  remaining: number
+  stock: number | null
+}
+
+export interface SupplyRequest {
+  id: string
+  number: number
+  status: SupplyStatus
+  statusTitle: string
+  comment: string | null
+  decisionComment: string | null
+  createdBy: string | null
+  createdById: string | null
+  decidedBy: string | null
+  decidedAt: string | null
+  createdAt: string
+  updatedAt: string
+  progress: number
+  items: SupplyItem[]
+}
+
+export interface ReceiptPayload {
+  requestId?: string
+  comment?: string
+  items: { ingredientId: string; quantity: number; unitCost: number; requestItemId?: string }[]
+}
+
+export interface SupplyPayload {
+  comment?: string
+  items: { quantity: number; ingredientId?: string; name?: string; unit?: Unit }[]
+}

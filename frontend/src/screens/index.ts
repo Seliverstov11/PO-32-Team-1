@@ -7,6 +7,7 @@ import { Phone } from './Phone'
 import { Pos } from './Pos'
 import { Recipes } from './Recipes'
 import { Settings } from './Settings'
+import { Stock } from './Stock'
 
 export interface ScreenDef {
   id: string
@@ -25,6 +26,7 @@ export const SCREENS: ScreenDef[] = [
     view: Recipes,
     roles: ['cook', 'manager'],
   },
+  { id: 'stock', title: 'Склад', view: Stock, roles: ['cook', 'manager'] },
   { id: 'manager', title: 'Заведующая', view: Manager, roles: ['manager'] },
   {
     id: 'settings',
