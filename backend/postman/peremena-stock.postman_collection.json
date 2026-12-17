@@ -1,0 +1,1055 @@
+{
+  "info": {
+    "name": "Перемена · Склад и заявки",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('runId')) pm.collectionVariables.set('runId', Math.random().toString(36).slice(2, 7))",
+          "if (!pm.collectionVariables.get('receiptKey')) pm.collectionVariables.set('receiptKey', pm.variables.replaceIn('{{$guid}}'))"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Справочник (кассир видит остатки)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cashierToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/ingredients",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "ingredients"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Новый ингредиент",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/ingredients",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "ingredients"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Рис {{runId}}\",\n  \"unit\": \"kg\",\n  \"unitCost\": 800,\n  \"minStock\": 1\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201))",
+              "pm.test('остаток 0', () => pm.expect(pm.response.json().stock).to.eql(0))",
+              "pm.collectionVariables.set('ingredientId', pm.response.json().id)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Дубль без учёта регистра — 409",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/ingredients",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "ingredients"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"РИС {{runId}}\",\n  \"unit\": \"kg\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409', () => pm.response.to.have.status(409))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Неверная единица — 400",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/ingredients",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "ingredients"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Соль\",\n  \"unit\": \"g\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('400', () => pm.response.to.have.status(400))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Повар не создаёт ингредиент — 403",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cookToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/ingredients",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "ingredients"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Соль\",\n  \"unit\": \"kg\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('403', () => pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Поиск",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/ingredients?q=рис",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "ingredients"
+          ],
+          "query": [
+            {
+              "key": "q",
+              "value": "рис"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Правка (минимальный остаток)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/ingredients/{{ingredientId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "ingredients",
+            "{{ingredientId}}"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"minStock\": 2\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Поступление без заявки",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{receiptKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/stock/receipts",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "stock",
+            "receipts"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"comment\": \"Закупка\",\n  \"items\": [\n    {\n      \"ingredientId\": \"{{ingredientId}}\",\n      \"quantity\": 2.5,\n      \"unitCost\": 850\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201))",
+              "pm.test('тип receipt', () => pm.expect(pm.response.json().type).to.eql('receipt'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Повтор поступления с тем же ключом",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{receiptKey}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/stock/receipts",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "stock",
+            "receipts"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"comment\": \"Закупка\",\n  \"items\": [\n    {\n      \"ingredientId\": \"{{ingredientId}}\",\n      \"quantity\": 2.5,\n      \"unitCost\": 850\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('та же операция', () => pm.expect(pm.response.json().idempotencyKey).to.eql(pm.collectionVariables.get('receiptKey')))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Корректировка по пересчёту",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/stock/adjustments",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "stock",
+            "adjustments"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Инвентаризация\",\n  \"items\": [\n    {\n      \"ingredientId\": \"{{ingredientId}}\",\n      \"actual\": 2.4\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Списание порчи",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/stock/writeoffs",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "stock",
+            "writeoffs"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Испортился\",\n  \"items\": [\n    {\n      \"ingredientId\": \"{{ingredientId}}\",\n      \"quantity\": 0.4\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Списание больше остатка — 409",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/stock/writeoffs",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "stock",
+            "writeoffs"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"reason\": \"Тест\",\n  \"items\": [\n    {\n      \"ingredientId\": \"{{ingredientId}}\",\n      \"quantity\": 1000\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('409', () => pm.response.to.have.status(409))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "История операций по ингредиенту",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cookToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/stock/operations?ingredientId={{ingredientId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "stock",
+            "operations"
+          ],
+          "query": [
+            {
+              "key": "ingredientId",
+              "value": "{{ingredientId}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Хватит ли продуктов на 5 порций",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cashierToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/stock/check",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "stock",
+            "check"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"dishId\": \"{{dishId}}\",\n  \"portions\": 5\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Заявка повара",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cookToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/supply-requests",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "supply-requests"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"comment\": \"На неделю\",\n  \"items\": [\n    {\n      \"ingredientId\": \"{{ingredientId}}\",\n      \"quantity\": 5\n    },\n    {\n      \"name\": \"Масло {{runId}}\",\n      \"unit\": \"l\",\n      \"quantity\": 2\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201))",
+              "const r = pm.response.json()",
+              "pm.collectionVariables.set('requestId', r.id)",
+              "pm.collectionVariables.set('requestItemId', r.items[0].id)",
+              "pm.test('Новая', () => pm.expect(r.status).to.eql('new'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Повар не меняет статус — 403",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cookToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/supply-requests/{{requestId}}/status",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "supply-requests",
+            "{{requestId}}",
+            "status"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"approved\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('403', () => pm.response.to.have.status(403))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "На рассмотрение",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/supply-requests/{{requestId}}/status",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "supply-requests",
+            "{{requestId}}",
+            "status"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"review\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('review', () => pm.expect(pm.response.json().status).to.eql('review'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Одобрить (остаток не меняется)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/supply-requests/{{requestId}}/status",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "supply-requests",
+            "{{requestId}}",
+            "status"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"approved\",\n  \"comment\": \"Закупим в пятницу\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('approved', () => pm.expect(pm.response.json().status).to.eql('approved'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Частичное поступление по заявке",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/stock/receipts",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "stock",
+            "receipts"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"requestId\": \"{{requestId}}\",\n  \"items\": [\n    {\n      \"ingredientId\": \"{{ingredientId}}\",\n      \"quantity\": 3,\n      \"unitCost\": 820,\n      \"requestItemId\": \"{{requestItemId}}\"\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201', () => pm.response.to.have.status(201))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Заявка частично выполнена",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/supply-requests/{{requestId}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "supply-requests",
+            "{{requestId}}"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('partial', () => pm.expect(pm.response.json().status).to.eql('partial'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Закрыть недопоставку",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/supply-requests/{{requestId}}/status",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "supply-requests",
+            "{{requestId}}",
+            "status"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"done\",\n  \"comment\": \"Масла не было\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('done', () => pm.expect(pm.response.json().status).to.eql('done'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Отклонить без причины — 400",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/supply-requests/{{requestId}}/status",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "supply-requests",
+            "{{requestId}}",
+            "status"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"rejected\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('4xx', () => pm.expect(pm.response.code).to.be.oneOf([400, 409]))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Список заявок",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cookToken}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/supply-requests",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "supply-requests"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Отметить 5 порций (списание по техкарте)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{cookToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{$guid}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/dishes/{{dishId}}/restock",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "dishes",
+            "{{dishId}}",
+            "restock"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": 5\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('201 или 409 при нехватке', () => pm.expect(pm.response.code).to.be.oneOf([201, 409]))"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "cookToken",
+      "value": ""
+    },
+    {
+      "key": "cashierToken",
+      "value": ""
+    },
+    {
+      "key": "dishId",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "receiptKey",
+      "value": ""
+    },
+    {
+      "key": "ingredientId",
+      "value": ""
+    },
+    {
+      "key": "requestId",
+      "value": ""
+    },
+    {
+      "key": "requestItemId",
+      "value": ""
+    }
+  ]
+}

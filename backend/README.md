@@ -147,19 +147,18 @@ TEST_DATABASE_URL=postgres://… npm run test:e2e
 | Метод | Путь | Роли | Что делает |
 | --- | --- | --- | --- |
 | GET | `/recipes/menu?date=YYYY-MM-DD` | cook, manager | меню на дату с ценой и себестоимостью: `{ date, today, dishes: [{ id, name, category, categoryId, description, price, combo, hasCard, ingredients, cost, margin, marginPct }] }` |
-| GET | `/recipes/:dishId` | cook, manager | техкарта: `{ dish, exists, outputGrams, notes, items: [{ ingredientId, name, unit, unitCost, quantity, cost }], cost, margin, marginPct, updatedAt, updatedBy }`; 404 — блюда нет |
-| PUT | `/recipes/:dishId` | manager | создать или заменить техкарту: `{ outputGrams?, notes?, items: [{ ingredientId?, name, unit, unitCost, quantity }] }` (1–40 строк) |
-| GET | `/ingredients` | cook, manager | справочник ингредиентов `{ id, name, unit, unitCost }` |
+| GET | `/recipes/:dishId` | cook, manager | техкарта: `{ dish, exists, outputGrams, batchPortions, notes, items: [{ ingredientId, stocked, name, unit, unitCost, quantity, perPortion, cost, stock }], cost, margin, marginPct, updatedAt, updatedBy }`; 404 — блюда нет |
+| PUT | `/recipes/:dishId` | cook, manager | создать или заменить техкарту: `{ outputGrams?, batchPortions?, notes?, items: [{ ingredientId?, name, unit, unitCost, quantity }] }` (1–40 строк) |
 | GET | `/categories` | cook, manager | активные категории `{ id, name }` |
 | POST | `/dishes` | manager | новое блюдо в каталог `{ name, categoryId, price, description?, menuDate? }`; с `menuDate` сразу попадает в меню на эту дату, 409 — такое название уже есть |
 | GET | `/reports/manager` | manager | сводка заведующей (ниже) |
 
 ### Техкарты
 
-- `unit` ингредиента — `kg`, `l` или `pcs`, `unitCost` — цена за кг / л / шт. Норма `quantity` — на одну порцию в г / мл / шт (до 2 знаков, например `0.5` яйца).
-- Стоимость строки = `quantity / 1000 × unitCost` (для `pcs` — `quantity × unitCost`), себестоимость порции — сумма строк, `margin = price − cost`, `marginPct` — доля от цены. Без техкарты `cost`, `margin`, `marginPct` — `null`.
-- Ингредиент ищется по `ingredientId` или по названию без учёта регистра; нового нет — создаётся. Новая `unitCost` обновляет цену ингредиента во всех техкартах; единицу существующего ингредиента сменить нельзя (400). Один ингредиент дважды — 400.
-- Это не склад: нет остатков ингредиентов, закупок и списаний. Сохранение техкарты и новое блюдо не меняют `available_quantity` (новое блюдо — 0 порций, кухня добавляет их через `restock`).
+- `unit` — `kg`, `l` или `pcs` (единица закупки), `unitCost` — цена за кг / л / шт. `quantity` — количество **на всю партию** в г / мл / шт (до 3 знаков), `batchPortions` — выход партии в порциях (1–1000, по умолчанию 1 и не меняется, если поле не передано). `perPortion = quantity / batchPortions`.
+- Стоимость строки (на партию) = `quantity / 1000 × unitCost` (для `pcs` — `quantity × unitCost`), себестоимость порции — сумма строк / `batchPortions`, `margin = price − cost`. Всё считается в `Decimal`, без float.
+- Строка со `ingredientId` — **складская**: название, единица и цена (средняя закупочная) берутся из справочника, `unitCost` из запроса игнорируется, единица должна совпадать (иначе 400). Строка без `ingredientId` — **ручная**: хранит своё название, единицу и цену, не создаёт складскую позицию, не имеет остатка и не участвует в списании, пока ей не назначат `ingredientId`.
+- Сохранение техкарты не меняет остатки. Списание продуктов — при отметке приготовления (ниже).
 - Socket.IO: `recipes:changed` `{ dishId }` после сохранения техкарты и создания блюда; если блюдо добавлено в сегодняшнее меню — ещё `menu:dish`, `menu:changed`, `kitchen:overview`.
 
 ### Отчёт `GET /reports/manager`
@@ -181,6 +180,45 @@ TEST_DATABASE_URL=postgres://… npm run test:e2e
 Миграция `20261210120000_tech_cards` (идемпотентная, только добавляет): `ingredients` (название уникально, `unit`, `unit_cost`), `tech_cards` (одна на блюдо, `output_grams` — выход, `notes`, `updated_by`), `tech_card_items` (норма `quantity`, уникально `tech_card_id + ingredient_id`). CHECK на единицы, цену ≥ 0, норму > 0. RLS включён. Сид заполняет справочник ингредиентов и техкарты пяти блюд.
 
 Postman: `postman/peremena-recipes.postman_collection.json` — меню, техкарта, создание и правка, ошибки валидации, новое блюдо, отчёт.
+
+## Склад ингредиентов и заявки на пополнение
+
+По документу аналитика «Описание логики» продукты списываются **при отметке приготовления** (`POST /dishes/:id/restock`, «+N порц.»), а не при продаже: продажа уменьшает только готовые порции блюда. Возвраты и отмены чеков склад не трогают (правило не согласовано).
+
+| Метод | Путь | Роли | Что делает |
+| --- | --- | --- | --- |
+| GET | `/ingredients?q=&all=` | cashier, cook, manager | справочник: `[{ id, name, unit, unitTitle, baseUnit, unitCost, stock, minStock, low, out, active, usedInCards, updatedAt }]`; `q` — поиск по названию, `all=true` — со скрытыми |
+| GET | `/ingredients/:id` | cashier, cook, manager | одна позиция |
+| POST | `/ingredients` | manager | `{ name, unit, unitCost?, minStock? }` → 201; 409 — такое название уже есть (без учёта регистра и лишних пробелов) |
+| PATCH | `/ingredients/:id` | manager | `{ name?, unit?, unitCost?, minStock?, active? }`; остаток так не меняется (поле `stock` — 400); единицу можно сменить только у позиции без остатка, истории и техкарт (409) |
+| POST | `/stock/receipts` | manager | поступление `{ requestId?, comment?, items: [{ ingredientId, quantity, unitCost, requestItemId? }] }` → операция; остаток растёт, цена пересчитывается средневзвешенно |
+| POST | `/stock/adjustments` | manager | корректировка по пересчёту `{ reason, items: [{ ingredientId, actual }] }`; пишутся только расхождения, если их нет — 400 |
+| POST | `/stock/writeoffs` | manager | списание порчи `{ reason, items: [{ ingredientId, quantity }] }`; больше остатка — 409 |
+| GET | `/stock/operations?ingredientId=&type=&requestId=&limit=&before=` | cook, manager | история `{ items: [операция], next }`, `before` — курсор (`createdAt`) |
+| GET | `/stock/operations/:id` | cook, manager | операция по id или `Idempotency-Key` |
+| POST | `/stock/check` | cashier, cook, manager | `{ dishId, portions }` → `{ ok, hasCard, lines, shortages: [{ ingredientId, name, unit, need, stock, missing }], manualLines }` — хватит ли продуктов на N порций |
+| GET | `/supply-requests?status=&mine=&limit=` | cook, manager | заявки |
+| GET | `/supply-requests/:id` | cook, manager | заявка с позициями и прогрессом |
+| POST | `/supply-requests` | cook, manager | `{ comment?, items: [{ ingredientId? \| name + unit, quantity }] }` → 201 (повтор с тем же ключом — 200) |
+| PATCH | `/supply-requests/:id/status` | manager | `{ status: review \| approved \| rejected \| done, comment? }`; для `rejected` причина обязательна |
+
+**Операция** (`stock_operations` + `stock_movements`): `{ id, idempotencyKey, type: receipt|adjustment|writeoff|cooking, reason, by, requestId, requestNumber, kitchenOperationId, dishId, dishName, portions, createdAt, movements: [{ ingredientId, name, unit, quantity (со знаком), balanceAfter, unitCost, requestItemId }] }`. Остаток меняется только через операцию; каждое изменение хранит сотрудника, время, причину и связь с заявкой или операцией кухни.
+
+**Количества**: остатки и заявки — в единице закупки (кг / л / шт., 3 знака — точность до грамма/миллилитра), нормы техкарт — в г / мл / шт. Пересчёта между массой и объёмом нет. Хранение — `DECIMAL`, расчёты — `Decimal` (округление половина вверх: количество до 0,001, деньги до 0,01).
+
+**Приготовление** (`POST /dishes/:id/restock`): в одной транзакции блокируются строки нужных ингредиентов (`FOR UPDATE`, по порядку id — без взаимоблокировок), проверяется наличие **всех** складских строк техкарты, пишется операция `cooking` со ссылкой на `kitchen_operations`, добавляются порции. Не хватает хотя бы одного — 409 `{ message: "Нельзя отметить 5 порц. «Плов»: Рис — не хватает 1 кг; …", shortages }`, ничего не меняется. Параллельные отметки не уводят остаток в минус (плюс `CHECK stock >= 0`). Повтор с тем же `Idempotency-Key` не списывает второй раз. Блюдо без техкарты или только с ручными строками отмечается без списания.
+
+**Заявки**: `new → review | approved | rejected`, `review → approved | rejected`; `approved → partial → done` — только через поступления по заявке (`requestId` + `requestItemId`); `partial → done` — вручную, закрыть недопоставку. **Одобрение не меняет остаток.** Приход по заявке не в статусе `approved`/`partial` — 409. Позиция заявки без складской связи получает `ingredientId` при первом поступлении. Поступление без заявки разрешено.
+
+**Socket.IO**: `stock:changed` `{ items: [ингредиент] }` после любой операции и правки справочника; `stock:low` `{ items }` — если позиция дошла до `minStock` или закончилась; `supply:changed` `{ id, number?, status? }` — создание, смена статуса, поступление по заявке. Названия событий — предложение, согласовать с Frontend.
+
+**Схема**: миграция `20261217120000_stock` (идемпотентная, только добавляет): `ingredients.stock / min_stock / is_active`, уникальность названия без учёта регистра; `tech_cards.batch_portions`; `tech_card_items.ingredient_id` стал необязательным + `name / unit / unit_cost` для ручных строк; таблицы `stock_operations`, `stock_movements`, `supply_requests`, `supply_request_items`. CHECK на остатки ≥ 0, типы, статусы, единицы. RLS включён. Существующие строки техкарт остаются складскими с нулевым остатком — перед первой отметкой приготовления заведующей нужно внести поступление или корректировку.
+
+**Тесты**: `npm test` — арифметика без БД; `npm run test:e2e` — `test/stock.e2e.test.mjs` (справочник, единицы, норма на порцию, списание и отказ при нехватке, атомарность, повторная отправка, поступления, корректировки, заявки, RBAC, ошибки). Тесты параллельных операций требуют настоящий PostgreSQL; на `prisma dev` (PGlite, одно соединение) их отключает `TEST_NO_CONCURRENCY=1`.
+
+Postman: `postman/peremena-stock.postman_collection.json`.
+
+**Открыто (к аналитику)**: роль «помощник повара» (сейчас её нет, повар видит остатки и историю), черновики новых блюд и назначение цены заведующей, правила возврата продуктов при отмене чека, нужен ли `minStock` всем позициям.
 
 ## Авторизация, сотрудники, смены, мобильная панель
 
@@ -234,7 +272,7 @@ Postman: `postman/peremena-shifts.postman_collection.json` — профиль, �
 
 - Повтор запроса с тем же `Idempotency-Key` возвращает текущее состояние и не применяет операцию второй раз. Тот же ключ для другой операции — 409.
 - `+N порций` — атомарный `UPDATE ... SET available_quantity = available_quantity + N`, поэтому операции с разных мест складываются и не затирают друг друга.
-- Продажа — свершившийся факт: офлайн-чек принимается, даже если порций уже не хватает (остаток обрезается до 0). Время продажи берётся из `createdAt` клиента, но не из будущего.
+- Продажа принимается только при открытой смене и если готовых порций хватает, иначе 409 и чек отмечается отклонённым. Время продажи берётся из `createdAt` клиента, но не из будущего и не раньше открытия смены.
 - Возврат офлайн-чека идёт в той же очереди после самой продажи, поэтому сервер всегда видит чек раньше его отмены.
 - Стоп-лист — «последнее изменение побеждает» по `createdAt` клиента: устаревшая офлайн-операция не применяется (`applied: false`). Время из будущего обрезается до серверного.
 
