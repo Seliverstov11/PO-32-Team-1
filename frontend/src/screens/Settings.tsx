@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, errorMessage, hasApi } from '../lib/api'
 import type { Role } from '../lib/auth'
-import { businessDate, clock, dayLabel, money, plural } from '../lib/format'
+import { businessDate, clock, dayLabel, money, plural, since } from '../lib/format'
 import { emitLocal } from '../lib/realtime'
 import { useRemote } from '../lib/useRemote'
 import { ROLE_TITLE, useAuth } from '../store/useAuth'
@@ -374,7 +374,7 @@ function ShiftCard() {
           <ul className="moves" aria-label="Движения наличных">
             {shift.movements.map((m) => (
               <li key={m.id}>
-                <span className="muted num">{clock(m.createdAt)}</span>
+                <span className="muted num">{since(m.createdAt)}</span>
                 <span className="grow">
                   {m.reason}
                   {m.by && <small className="muted"> · {m.by}</small>}
@@ -413,7 +413,7 @@ function ShiftCard() {
         <div className="sp" />
         {current.data && (
           <span className={'chip ' + (shift ? 'ok' : 'mute')}>
-            {shift ? `Открыта в ${clock(shift.openedAt)}${shift.openedBy ? ' · ' + shift.openedBy : ''}` : 'Закрыта'}
+            {shift ? `Открыта ${businessDate(new Date(shift.openedAt)) === businessDate() ? 'в ' : ''}${since(shift.openedAt)}${shift.openedBy ? ' · ' + shift.openedBy : ''}` : 'Закрыта'}
           </span>
         )}
       </div>

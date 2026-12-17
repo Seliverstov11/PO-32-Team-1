@@ -35,6 +35,8 @@ export function Menu() {
         </button>
       </div>
     )
+  } else if (!dishes.length) {
+    content = <div className="state">Меню на сегодня пустое. Блюда добавляет повар или заведующая на экране «Кухня».</div>
   } else if (!list.length) {
     content = <div className="state">Ничего не найдено. Измените запрос.</div>
   } else {

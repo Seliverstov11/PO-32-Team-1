@@ -44,6 +44,12 @@ export function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
 }
 
+export function since(iso: string): string {
+  const at = new Date(iso)
+  if (businessDate(at) === businessDate()) return clock(iso)
+  return at.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) + ', ' + clock(iso)
+}
+
 export function summarize(lines: Pick<SaleLine, 'name' | 'quantity'>[]): string {
   return lines.map((l) => (l.quantity > 1 ? `${l.name} ×${l.quantity}` : l.name)).join(', ')
 }
