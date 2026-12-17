@@ -51,7 +51,7 @@ describe('Продажи', { skip: url ? false : 'нужен TEST_DATABASE_URL �
     )
     dish = (
       await db.query(
-        `INSERT INTO dishes (category_id, name, price, available_quantity) VALUES ($1, 'Тестовый суп', 700, 10) RETURNING id`,
+        `INSERT INTO dishes (category_id, name, price, available_quantity) VALUES ($1, 'Тестовый суп', 700, 50) RETURNING id`,
         [category.rows[0].id],
       )
     ).rows[0].id
@@ -64,6 +64,8 @@ describe('Продажи', { skip: url ? false : 'нужен TEST_DATABASE_URL �
       day.rows[0].id,
       dish,
     ])
+
+    await openShift()
 
     const key = new TextEncoder().encode(SECRET)
     const token = (sub) =>
@@ -82,6 +84,14 @@ describe('Продажи', { skip: url ? false : 'нужен TEST_DATABASE_URL �
     await app.listen(0)
     base = `http://127.0.0.1:${app.getHttpServer().address().port}`
   })
+
+  const openShift = async () => {
+    const open = await db.query(`SELECT id FROM shifts WHERE status = 'open'`)
+    if (open.rowCount) return
+    await db.query(
+      `INSERT INTO shifts (opening_cash, opened_at, open_key) VALUES (0, now() - interval '1 hour', gen_random_uuid())`,
+    )
+  }
 
   after(async () => {
     await app?.close()
@@ -197,6 +207,46 @@ describe('Продажи', { skip: url ? false : 'нужен TEST_DATABASE_URL �
     } finally {
       await db.query('UPDATE dishes SET price = 700 WHERE id = $1', [dish])
     }
+  })
+
+  test('без открытой смены продажа отклоняется, порции не списываются', async () => {
+    const before = await stock()
+    const open = await db.query(`UPDATE shifts SET status = 'closed', closed_at = now() WHERE status = 'open' RETURNING id`)
+    try {
+      const body = sale()
+      const res = await post(body)
+      assert.equal(res.status, 409)
+      assert.match((await res.json()).message, /Смена не открыта/)
+      const count = await db.query('SELECT count(*)::int AS n FROM sales WHERE idempotency_key = $1', [body.idempotencyKey])
+      assert.equal(count.rows[0].n, 0)
+      assert.equal(await stock(), before)
+    } finally {
+      if (open.rowCount) await db.query(`UPDATE shifts SET status = 'open', closed_at = NULL WHERE id = $1`, [open.rows[0].id])
+      await openShift()
+    }
+  })
+
+  test('нельзя продать больше остатка', async () => {
+    await db.query('UPDATE dishes SET available_quantity = 3 WHERE id = $1', [dish])
+    const res = await post(sale({ items: [{ dishId: dish, quantity: 4 }], receivedAmount: 5000 }))
+    assert.equal(res.status, 409)
+    assert.match((await res.json()).message, /осталось 3 порц/)
+    assert.equal(await stock(), 3)
+  })
+
+  test('параллельные продажи из двух окон не уходят в минус', async () => {
+    await db.query('UPDATE dishes SET available_quantity = 5 WHERE id = $1', [dish])
+    const bodies = Array.from({ length: 6 }, () => sale({ items: [{ dishId: dish, quantity: 2 }] }))
+    const results = await Promise.all(bodies.map((b) => post(b)))
+    const ok = results.filter((r) => r.status === 201).length
+    const rejected = results.filter((r) => r.status === 409).length
+    assert.equal(ok, 2)
+    assert.equal(rejected, 4)
+    assert.equal(await stock(), 1)
+    const keys = bodies.map((b) => b.idempotencyKey)
+    const saved = await db.query('SELECT count(*)::int AS n FROM sales WHERE idempotency_key = ANY($1::uuid[])', [keys])
+    assert.equal(saved.rows[0].n, 2)
+    await db.query('UPDATE dishes SET available_quantity = 50 WHERE id = $1', [dish])
   })
 
   test('сокет без токена получает auth:error, с токеном — события после сохранения', async () => {

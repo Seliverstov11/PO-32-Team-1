@@ -216,26 +216,32 @@ export class ShiftsService {
     const prior = await this.prisma.shift.findUnique({ where: { closeKey }, include: INCLUDE })
     if (prior) return this.toView(prior)
     const s = await this.requireOpen()
-    const closedAt = new Date()
-    const t = await this.totals(this.prisma, s, closedAt)
     const counted = new Prisma.Decimal(dto.countedCash)
     let count = 0
     try {
-      ;({ count } = await this.prisma.shift.updateMany({
-        where: { id: s.id, status: 'open' },
-        data: {
-          status: 'closed',
-          closedAt,
-          closedById: user.id,
-          closeKey,
-          cashSales: t.cash,
-          kaspiSales: t.kaspi,
-          expectedCash: t.expected,
-          countedCash: counted,
-          difference: counted.sub(t.expected),
-          closeNote: dto.note?.trim() || null,
-        },
-      }))
+      count = await this.prisma.$transaction(async (tx) => {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "shifts" WHERE "id" = ${s.id}::uuid AND "status" = 'open' FOR UPDATE`
+        if (!locked.length) return 0
+        const closedAt = new Date()
+        const t = await this.totals(tx, s, closedAt)
+        const res = await tx.shift.updateMany({
+          where: { id: s.id, status: 'open' },
+          data: {
+            status: 'closed',
+            closedAt,
+            closedById: user.id,
+            closeKey,
+            cashSales: t.cash,
+            kaspiSales: t.kaspi,
+            expectedCash: t.expected,
+            countedCash: counted,
+            difference: counted.sub(t.expected),
+            closeNote: dto.note?.trim() || null,
+          },
+        })
+        return res.count
+      })
     } catch (e) {
       if (hasPrismaCode(e, 'P2002')) throw new ConflictException('Idempotency-Key уже использован')
       throw e

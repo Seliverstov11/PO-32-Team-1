@@ -21,6 +21,7 @@ const PAGE_SIZE = 30
 const OFFLINE_GAP_MS = 60_000
 const PRICE_LOOKBACK_MS = 7 * 24 * 3_600_000
 const PRICE_SLACK_MS = 60_000
+const SHIFT_SLACK_MS = 60_000
 
 export type SaleStatus = 'completed' | 'cancelled'
 
@@ -216,7 +217,7 @@ export class SalesService {
     if (missing.length) throw new BadRequestException(`Блюдо не найдено: ${missing.join(', ')}`)
 
     const seen = this.seenPrices(dto)
-    const createdAt = this.clientTime(dto.createdAt)
+    let createdAt = this.clientTime(dto.createdAt)
     const allowed = await this.allowedPrices(dishes, dto.menuAt ? new Date(dto.menuAt) : createdAt, createdAt)
     const lines = dishes.map((d) => {
       const quantity = quantities.get(d.id)!
@@ -241,9 +242,30 @@ export class SalesService {
       changeAmount = receivedAmount - total
     }
 
+    lines.sort((a, b) => a.dishId.localeCompare(b.dishId))
     let created = true
     try {
       await this.prisma.$transaction(async (tx) => {
+        const shift = await tx.$queryRaw<{ number: number; opened_at: Date }[]>`
+          SELECT "number", "opened_at" FROM "shifts" WHERE "status" = 'open' LIMIT 1 FOR SHARE`
+        if (!shift.length) throw new ConflictException('Смена не открыта — продажа невозможна. Откройте смену в «Настройках»')
+        const openedAt = shift[0].opened_at
+        if (createdAt.getTime() < openedAt.getTime() - SHIFT_SLACK_MS) {
+          throw new ConflictException(`Чек пробит до открытия смены #${shift[0].number} — продажа не принята`)
+        }
+        if (createdAt < openedAt) createdAt = openedAt
+        for (const l of lines) {
+          const updated = await tx.$executeRaw`UPDATE "dishes" SET "available_quantity" = "available_quantity" - ${l.quantity}
+            WHERE "id" = ${l.dishId}::uuid AND "is_available" AND "available_quantity" >= ${l.quantity}`
+          if (updated) continue
+          const left = await tx.dish.findUnique({ where: { id: l.dishId }, select: { availableQuantity: true, isAvailable: true } })
+          const stock = Math.max(0, left?.availableQuantity ?? 0)
+          throw new ConflictException(
+            !left?.isAvailable || stock === 0
+              ? `«${l.dishName}» закончилось — уберите из чека`
+              : `«${l.dishName}» осталось ${stock} порц., в чеке ${l.quantity} — уменьшите количество`,
+          )
+        }
         await tx.sale.create({
           data: {
             idempotencyKey,
@@ -256,11 +278,13 @@ export class SalesService {
             items: { create: lines.map(({ lineTotal: _, ...item }) => item) },
           },
         })
-        for (const l of lines) {
-          await tx.$executeRaw`UPDATE "dishes" SET "available_quantity" = GREATEST("available_quantity" - ${l.quantity}, 0) WHERE "id" = ${l.dishId}::uuid`
-        }
       })
     } catch (e) {
+      if (e instanceof ConflictException) {
+        const prior = await this.prisma.sale.findUnique({ where: { idempotencyKey }, include: SALE_INCLUDE })
+        if (!prior) throw e
+        return { sale: this.toDetail(this.sameSale(prior, dto.paymentMethod, quantities)), created: false }
+      }
       if (!hasPrismaCode(e, 'P2002')) {
         this.logger.error(`Продажа ${idempotencyKey} не сохранена: ${e instanceof Error ? e.message : String(e)}`)
         throw e
