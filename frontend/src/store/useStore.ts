@@ -206,8 +206,9 @@ export const useStore = create<KassaState>()(
           get().notify('Отмена чека не принята: ' + errorMessage(cancels[0].error), 'error')
           void get().loadJournal()
         }
-        if (cancels.length + sales.length < rejected.length) {
-          get().notify('Сервер отклонил изменения кухни, данные обновлены', 'error')
+        const kitchen = rejected.filter((r) => r.op.kind !== undefined && r.op.kind !== 'sale' && r.op.kind !== 'cancel')
+        if (kitchen.length) {
+          get().notify('Сервер отклонил изменение кухни: ' + errorMessage(kitchen[0].error), 'error')
           void get().loadMenu()
         }
       }

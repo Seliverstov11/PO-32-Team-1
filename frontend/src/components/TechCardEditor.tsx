@@ -28,7 +28,7 @@ let nextKey = 1
 function toRow(line?: TechCardLine): Row {
   return {
     key: nextKey++,
-    ingredientId: line?.ingredientId,
+    ingredientId: line?.ingredientId ?? undefined,
     name: line?.name ?? '',
     unit: line?.unit ?? 'kg',
     unitCost: line ? String(line.unitCost).replace('.', ',') : '',
@@ -91,7 +91,7 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
         name,
         ingredientId: match.id,
         unit: match.unit,
-        unitCost: row.ingredientId === match.id ? row.unitCost : String(match.unitCost).replace('.', ','),
+        unitCost: String(match.unitCost).replace('.', ','),
       })
     } else {
       patch(row.key, { name, ingredientId: undefined })
@@ -173,6 +173,8 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
                   aria-label={`Цена за ${UNIT_LABEL[r.unit]}`}
                   inputMode="decimal"
                   value={r.unitCost}
+                  disabled={r.ingredientId !== undefined}
+                  title={r.ingredientId ? 'Средняя закупочная цена со склада' : undefined}
                   aria-invalid={touched && err.unitCost}
                   onChange={(e) => patch(r.key, { unitCost: e.target.value })}
                 />

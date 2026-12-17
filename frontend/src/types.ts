@@ -165,18 +165,22 @@ export interface RecipeMenu {
 }
 
 export interface TechCardLine {
-  ingredientId?: string
+  ingredientId?: string | null
+  stocked?: boolean
   name: string
   unit: Unit
   unitCost: number
   quantity: number
+  perPortion?: number
   cost?: number
+  stock?: number | null
 }
 
 export interface TechCard extends Economics {
   dish: Pick<RecipeDish, 'id' | 'name' | 'category' | 'price' | 'description'>
   exists: boolean
   outputGrams: number | null
+  batchPortions?: number
   notes: string
   items: TechCardLine[]
   updatedAt: string | null
@@ -194,6 +198,10 @@ export interface Ingredient {
   name: string
   unit: Unit
   unitCost: number
+  stock?: number
+  minStock?: number | null
+  low?: boolean
+  out?: boolean
 }
 
 export interface CategoryRef {
