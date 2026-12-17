@@ -148,7 +148,7 @@ TEST_DATABASE_URL=postgres://… npm run test:e2e
 | --- | --- | --- | --- |
 | GET | `/recipes/menu?date=YYYY-MM-DD` | cook, manager | меню на дату с ценой и себестоимостью: `{ date, today, dishes: [{ id, name, category, categoryId, description, price, combo, hasCard, ingredients, cost, margin, marginPct }] }` |
 | GET | `/recipes/:dishId` | cook, manager | техкарта: `{ dish, exists, outputGrams, batchPortions, notes, items: [{ ingredientId, stocked, name, unit, unitCost, quantity, perPortion, cost, stock }], cost, margin, marginPct, updatedAt, updatedBy }`; 404 — блюда нет |
-| PUT | `/recipes/:dishId` | cook, manager | создать или заменить техкарту: `{ outputGrams?, batchPortions?, notes?, items: [{ ingredientId?, name, unit, unitCost, quantity }] }` (1–40 строк) |
+| PUT | `/recipes/:dishId` | cook, manager | создать или заменить техкарту: `{ outputGrams?, batchPortions?, notes?, items: [{ ingredientId?, name, unit, quantity }] }` (1–40 строк) |
 | GET | `/categories` | cook, manager | активные категории `{ id, name }` |
 | POST | `/dishes` | manager | новое блюдо в каталог `{ name, categoryId, price, description?, menuDate? }`; с `menuDate` сразу попадает в меню на эту дату, 409 — такое название уже есть |
 | GET | `/reports/manager` | manager | сводка заведующей (ниже) |
@@ -157,7 +157,7 @@ TEST_DATABASE_URL=postgres://… npm run test:e2e
 
 - `unit` — `kg`, `l` или `pcs` (единица закупки), `unitCost` — цена за кг / л / шт. `quantity` — количество **на всю партию** в г / мл / шт (до 3 знаков), `batchPortions` — выход партии в порциях (1–1000, по умолчанию 1 и не меняется, если поле не передано). `perPortion = quantity / batchPortions`.
 - Стоимость строки (на партию) = `quantity / 1000 × unitCost` (для `pcs` — `quantity × unitCost`), себестоимость порции — сумма строк / `batchPortions`, `margin = price − cost`. Всё считается в `Decimal`, без float.
-- Строка со `ingredientId` — **складская**: название, единица и цена (средняя закупочная) берутся из справочника, `unitCost` из запроса игнорируется, единица должна совпадать (иначе 400). Строка без `ingredientId` — **ручная**: хранит своё название, единицу и цену, не создаёт складскую позицию, не имеет остатка и не участвует в списании, пока ей не назначат `ingredientId`.
+- Цену продуктов в техкарте не задают: `unitCost` в запросе необязателен и игнорируется. Строка со `ingredientId` — **складская**: название, единица и цена (средняя закупочная, её задаёт заведующая при поступлении) берутся из справочника, единица должна совпадать (иначе 400). Строка без `ingredientId` — **ручная**: хранит название и единицу, цены у неё нет (`unitCost: null`, `cost: null`), в себестоимость не входит (`unpriced` — сколько таких строк), не имеет остатка и не участвует в списании, пока ей не назначат `ingredientId`.
 - Сохранение техкарты не меняет остатки. Списание продуктов — при отметке приготовления (ниже).
 - Socket.IO: `recipes:changed` `{ dishId }` после сохранения техкарты и создания блюда; если блюдо добавлено в сегодняшнее меню — ещё `menu:dish`, `menu:changed`, `kitchen:overview`.
 
