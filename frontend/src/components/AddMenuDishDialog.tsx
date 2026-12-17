@@ -87,7 +87,7 @@ export function AddMenuDishDialog({ date, onClose, onDone }: Props) {
       body = (
         <label className="field">
           <span>Блюдо из каталога</span>
-          <select value={selected?.id} onChange={(e) => setDishId(e.target.value)}>
+          <select value={selected ? String(selected.id) : ''} onChange={(e) => setDishId(e.target.value)}>
             {options.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} · {c.category} · {money(c.price)}
@@ -140,7 +140,7 @@ export function AddMenuDishDialog({ date, onClose, onDone }: Props) {
           <span>Описание (выход, состав)</span>
           <input value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} />
         </label>
-        <p className="sub">Порции на раздачу добавляет кухня — техкарта и новое блюдо остатки не меняют.</p>
+        <p className="sub">Блюдо появится с 0 порций. Сначала заполните техкарту, затем кухня добавляет порции — продукты спишутся со склада.</p>
       </>
     )
   }

@@ -54,6 +54,7 @@ function CardView({ card, onEdit }: { card: TechCard; onEdit: () => void }) {
   const updated = card.updatedAt
     ? new Date(card.updatedAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
     : null
+  const batch = card.batchPortions ?? 1
   if (!card.items.length) {
     return (
       <div className="state">
@@ -71,7 +72,8 @@ function CardView({ card, onEdit }: { card: TechCard; onEdit: () => void }) {
         <thead>
           <tr>
             <th>Ингредиент</th>
-            <th>Норма</th>
+            {batch > 1 && <th>На {batch} порц.</th>}
+            <th>На 1 порц.</th>
             <th>Цена за ед.</th>
             <th>Стоимость</th>
           </tr>
@@ -80,27 +82,34 @@ function CardView({ card, onEdit }: { card: TechCard; onEdit: () => void }) {
           {card.items.map((i) => (
             <tr key={i.ingredientId ?? i.name}>
               <td>{i.name}</td>
+              {batch > 1 && (
+                <td className="num">
+                  {String(i.quantity).replace('.', ',')} {NORM_LABEL[i.unit]}
+                </td>
+              )}
               <td className="num">
-                {String(i.quantity).replace('.', ',')} {NORM_LABEL[i.unit]}
+                {String(i.perPortion ?? i.quantity).replace('.', ',')} {NORM_LABEL[i.unit]}
+                {i.stocked === false && <small className="muted"> · не со склада</small>}
               </td>
               <td className="num">
                 {moneyExact(i.unitCost)}/{UNIT_LABEL[i.unit]}
               </td>
-              <td className="num">{moneyExact(i.cost ?? 0)}</td>
+              <td className="num">{moneyExact(Math.round(((i.cost ?? 0) / batch) * 100) / 100)}</td>
             </tr>
           ))}
         </tbody>
         <tfoot>
           <tr>
-            <td colSpan={3}>Себестоимость порции</td>
+            <td colSpan={batch > 1 ? 4 : 3}>Себестоимость порции</td>
             <td className="num">
               <b>{moneyExact(card.cost ?? 0)}</b>
             </td>
           </tr>
         </tfoot>
       </table>
-      {(card.outputGrams || card.notes) && (
+      {(card.outputGrams || card.notes || batch > 1) && (
         <p className="sub tcnote">
+          {batch > 1 ? `Партия на ${batch} порц. ` : ''}
           {card.outputGrams ? `Выход: ${card.outputGrams} г. ` : ''}
           {card.notes}
         </p>

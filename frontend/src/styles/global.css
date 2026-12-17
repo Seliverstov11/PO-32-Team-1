@@ -406,3 +406,9 @@ input.search{background:var(--alt);border:1px solid var(--border);border-radius:
 .chip.user{display:block;max-width:300px;overflow:hidden;text-overflow:ellipsis;min-width:0}
 @media (max-width:1500px){.nav a,.nav .soon{padding:7px 10px}.top{gap:12px}}
 @media (max-width:600px){.skpis{grid-template-columns:1fr 1fr}.skpis .kpi b{font-size:22px}.skpis .kpi span{display:none}}
+.tcbatch{display:grid;grid-template-columns:180px minmax(0,1fr);gap:12px;align-items:end;margin-bottom:10px}
+.tcbatch .field{margin-bottom:0}
+.tcbatch .sub{margin:0 0 6px;font-size:12px}
+.tcq{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tcq .pp{font-size:11px;color:var(--primary);text-align:right}
+@media (max-width:600px){.tcbatch{grid-template-columns:1fr}}

@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { money } from '../lib/format'
+import { money, RESTOCK_BATCH } from '../lib/format'
 import { useStore } from '../store/useStore'
 
 interface Props {
   open: boolean
   onClose: () => void
 }
-
-const DEFAULT_PORTIONS = 20
 
 export function AddDishDialog({ open, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -17,32 +15,30 @@ export function AddDishDialog({ open, onClose }: Props) {
   const error = useStore((s) => s.catalogError)
   const loadCatalog = useStore((s) => s.loadCatalog)
   const addToMenu = useStore((s) => s.addToMenu)
-  const [dishId, setDishId] = useState(0)
-  const [portions, setPortions] = useState(DEFAULT_PORTIONS)
+  const [dishId, setDishId] = useState('')
   const [saving, setSaving] = useState(false)
 
   const options = catalog.filter((c) => !dishes.some((d) => d.id === c.id))
-  const selected = options.find((c) => c.id === dishId) ?? options[0]
+  const selected = options.find((c) => String(c.id) === dishId) ?? options[0]
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
     if (open && !dialog.open) {
-      setPortions(DEFAULT_PORTIONS)
-      setDishId(0)
+      setDishId('')
       dialog.showModal()
       void loadCatalog()
     }
     if (!open && dialog.open) dialog.close()
   }, [open, loadCatalog])
 
-  const valid = selected !== undefined && Number.isInteger(portions) && portions > 0
+  const valid = selected !== undefined
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (!valid || saving) return
     setSaving(true)
-    const ok = await addToMenu(selected.id, portions)
+    const ok = await addToMenu(selected.id, 0)
     setSaving(false)
     if (ok) onClose()
   }
@@ -67,7 +63,7 @@ export function AddDishDialog({ open, onClose }: Props) {
       <>
         <label className="field">
           <span>Блюдо</span>
-          <select value={selected?.id} onChange={(e) => setDishId(Number(e.target.value))}>
+          <select value={selected ? String(selected.id) : ''} onChange={(e) => setDishId(e.target.value)}>
             {options.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} · {c.category} · {money(c.price)}
@@ -75,18 +71,10 @@ export function AddDishDialog({ open, onClose }: Props) {
             ))}
           </select>
         </label>
-        <label className="field">
-          <span>Порций на раздаче</span>
-          <input
-            type="number"
-            min={1}
-            step={1}
-            inputMode="numeric"
-            value={Number.isFinite(portions) ? portions : ''}
-            aria-invalid={!valid}
-            onChange={(e) => setPortions(e.target.valueAsNumber)}
-          />
-        </label>
+        <p className="sub">
+          Блюдо появится в меню с 0 порций. Готовые порции добавляйте кнопкой «+{RESTOCK_BATCH} порц.» — продукты спишутся
+          со склада по техкарте.
+        </p>
       </>
     )
   }

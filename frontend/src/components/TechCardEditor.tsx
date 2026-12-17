@@ -45,12 +45,20 @@ function twoDecimals(n: number): boolean {
   return Math.abs(Math.round(n * 100) - n * 100) < 1e-6
 }
 
+function threeDecimals(n: number): boolean {
+  return Math.abs(Math.round(n * 1000) - n * 1000) < 1e-6
+}
+
+function perPortion(q: number, batch: number): string {
+  return (Math.round((q / batch) * 1000) / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 })
+}
+
 function rowErrors(row: Row, dup: boolean) {
   const qty = parse(row.quantity)
   const cost = parse(row.unitCost)
   return {
     name: row.name.trim().length < 2 || dup,
-    quantity: !(qty >= 0.01 && qty <= 10_000 && twoDecimals(qty)),
+    quantity: !(qty >= 0.001 && qty <= 1_000_000 && threeDecimals(qty)),
     unitCost: !(cost >= 0 && cost <= 1_000_000 && twoDecimals(cost)),
   }
 }
@@ -62,6 +70,7 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
   const ingredients = useRemote(api.getIngredients)
   const [rows, setRows] = useState<Row[]>(() => (card.items.length ? card.items.map(toRow) : [toRow()]))
   const [output, setOutput] = useState(card.outputGrams ? String(card.outputGrams) : '')
+  const [batch, setBatch] = useState(String(card.batchPortions ?? 1))
   const [notes, setNotes] = useState(card.notes)
   const [touched, setTouched] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -71,14 +80,18 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
   const errors = rows.map((r, i) => rowErrors(r, names.indexOf(names[i]) !== i && names[i] !== ''))
   const outputValue = output === '' ? null : Number(output)
   const outputOk = outputValue === null || (Number.isInteger(outputValue) && outputValue >= 1 && outputValue <= 5000)
-  const valid = rows.length > 0 && outputOk && errors.every((e) => !e.name && !e.quantity && !e.unitCost)
+  const batchValue = Number(batch)
+  const batchOk = Number.isInteger(batchValue) && batchValue >= 1 && batchValue <= 1000
+  const portions = batchOk ? batchValue : 1
+  const valid = rows.length > 0 && outputOk && batchOk && errors.every((e) => !e.name && !e.quantity && !e.unitCost)
 
   const costs = rows.map((r) => {
     const q = parse(r.quantity)
     const c = parse(r.unitCost)
     return q > 0 && c >= 0 ? lineCost(q, r.unit, c) : 0
   })
-  const total = Math.round(costs.reduce((a, b) => a + b, 0) * 100) / 100
+  const batchTotal = costs.reduce((a, b) => a + b, 0)
+  const total = Math.round((batchTotal / portions) * 100) / 100
   const margin = card.dish.price - total
 
   const patch = (key: number, change: Partial<Row>) =>
@@ -105,6 +118,7 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
     try {
       const saved = await api.saveTechCard(card.dish.id, {
         outputGrams: outputValue,
+        batchPortions: batchValue,
         notes: notes.trim(),
         items: rows.map((r) => ({
           ingredientId: r.ingredientId,
@@ -131,13 +145,29 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
           </option>
         ))}
       </datalist>
+      <div className="tcbatch">
+        <label className="field">
+          <span>Выход партии, порций</span>
+          <input
+            inputMode="numeric"
+            value={batch}
+            aria-invalid={!batchOk}
+            onChange={(e) => setBatch(e.target.value.replace(/\D/g, ''))}
+          />
+        </label>
+        <p className="sub">
+          {portions > 1
+            ? `Укажите закладку на всю партию (например, на кастрюлю) — расход на 1 порцию система посчитает сама, делением на ${portions}.`
+            : 'Если готовите партией (кастрюля, противень), укажите выход в порциях и закладку на всю партию — норма на порцию посчитается сама.'}
+        </p>
+      </div>
       <div className="tcrows" role="table" aria-label="Ингредиенты">
         <div className="tcr head" role="row">
           <span role="columnheader">Ингредиент</span>
           <span role="columnheader">Ед. закупки</span>
           <span role="columnheader">Цена за ед., ₸</span>
-          <span role="columnheader">Норма на порцию</span>
-          <span role="columnheader">Стоимость</span>
+          <span role="columnheader">{portions > 1 ? `Закладка на ${portions} порц.` : 'Норма на порцию'}</span>
+          <span role="columnheader">{portions > 1 ? 'Стоимость партии' : 'Стоимость'}</span>
           <span role="columnheader" className="sr">
             Удалить
           </span>
@@ -180,16 +210,23 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
                 />
                 <small>₸/{UNIT_LABEL[r.unit]}</small>
               </label>
-              <label className="unitin">
-                <input
-                  aria-label={`Норма, ${NORM_LABEL[r.unit]}`}
-                  inputMode="decimal"
-                  value={r.quantity}
-                  aria-invalid={touched && err.quantity}
-                  onChange={(e) => patch(r.key, { quantity: e.target.value })}
-                />
-                <small>{NORM_LABEL[r.unit]}</small>
-              </label>
+              <div className="tcq">
+                <label className="unitin">
+                  <input
+                    aria-label={portions > 1 ? `Закладка на партию, ${NORM_LABEL[r.unit]}` : `Норма, ${NORM_LABEL[r.unit]}`}
+                    inputMode="decimal"
+                    value={r.quantity}
+                    aria-invalid={touched && err.quantity}
+                    onChange={(e) => patch(r.key, { quantity: e.target.value })}
+                  />
+                  <small>{NORM_LABEL[r.unit]}</small>
+                </label>
+                {portions > 1 && parse(r.quantity) > 0 && (
+                  <small className="pp">
+                    {perPortion(parse(r.quantity), portions)} {NORM_LABEL[r.unit]} на 1 порц.
+                  </small>
+                )}
+              </div>
               <b className="num cost">{moneyExact(costs[i])}</b>
               <button
                 type="button"
@@ -214,8 +251,8 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
       </button>
       {touched && !valid && (
         <p className="err" role="alert">
-          Проверьте выделенные поля: название от 2 символов без повторов, норма больше 0, цена не меньше 0 (до 2 знаков
-          после запятой).
+          Проверьте выделенные поля: название от 2 символов без повторов, количество больше 0 (до 3 знаков после
+          запятой), цена не меньше 0 (до 2 знаков), выход партии — от 1 до 1000 порций.
         </p>
       )}
       <div className="frow">
@@ -235,7 +272,8 @@ export function TechCardEditor({ card, onCancel, onSaved }: Props) {
       </div>
       <div className="tcsum">
         <span>
-          Себестоимость: <b className="num">{moneyExact(total)}</b>
+          Себестоимость порции: <b className="num">{moneyExact(total)}</b>
+          {portions > 1 && <small className="muted"> · партия {moneyExact(Math.round(batchTotal * 100) / 100)}</small>}
         </span>
         <span className={margin < 0 ? 'neg' : ''}>
           Разница с ценой: <b className="num">{moneyExact(margin)}</b>

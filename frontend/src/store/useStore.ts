@@ -452,22 +452,34 @@ export const useStore = create<KassaState>()(
         },
 
         restock: async (id, amount = RESTOCK_BATCH) => {
-          const dish = findDish(get(), id)
+          const s = get()
+          const dish = findDish(s, id)
           if (!dish) return false
-          const op: KitchenOp = {
-            kind: 'restock',
-            idempotencyKey: crypto.randomUUID(),
-            dishId: id,
-            amount,
-            createdAt: new Date().toISOString(),
+          if (!hasApi) {
+            patchDish(id, (d) => ({ stock: Math.max(0, d.stock) + amount }))
+            s.notify(`«${dish.name}»: +${amount} порц.`, 'success')
+            return true
           }
-          const queued = await queueKitchenOp(op, () => patchDish(id, (d) => ({ stock: Math.max(0, d.stock) + amount })))
-          if (!queued) return false
-          const { note, ok } = await deliver()
-          if (!ok) return false
-          const stock = findDish(get(), id)?.stock ?? 0
-          get().notify(`«${dish.name}»: +${amount} порц. · осталось ${stock}` + note, 'success')
-          return true
+          if (!isOnline(s)) {
+            s.notify('Отметка приготовления списывает продукты со склада и доступна только при связи с сервером', 'error')
+            return false
+          }
+          try {
+            const view = await api.restock({
+              kind: 'restock',
+              idempotencyKey: crypto.randomUUID(),
+              dishId: id,
+              amount,
+              createdAt: new Date().toISOString(),
+            })
+            if (view) get().applyDish(normalizeDish(view))
+            const stock = findDish(get(), id)?.stock ?? 0
+            get().notify(`«${dish.name}»: +${amount} порц. · на раздаче ${stock}`, 'success')
+            return true
+          } catch (e) {
+            get().notify(errorMessage(e), 'error')
+            return false
+          }
         },
 
         setAvailability: async (id, available) => {
@@ -511,7 +523,7 @@ export const useStore = create<KassaState>()(
           try {
             const dish = normalizeDish(await api.addToMenu(dishId, stock))
             get().applyDish(dish)
-            get().notify(`«${dish.name}» добавлено в меню дня · ${dish.stock} порц.`, 'success')
+            get().notify(`«${dish.name}» добавлено в меню дня. Порции добавляйте кнопкой «+${RESTOCK_BATCH} порц.»`, 'success')
             return true
           } catch (e) {
             get().notify('Не удалось добавить блюдо: ' + errorMessage(e), 'error')

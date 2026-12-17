@@ -189,6 +189,7 @@ export interface TechCard extends Economics {
 
 export interface TechCardPayload {
   outputGrams: number | null
+  batchPortions?: number
   notes: string
   items: TechCardLine[]
 }

@@ -136,7 +136,7 @@ export const api = {
   getKitchen: () => request<KitchenOverview>('/kitchen/overview'),
   getCatalog: () => request<CatalogDish[]>('/dishes/catalog'),
   restock: (op: RestockOp) =>
-    request<void>(`/dishes/${op.dishId}/restock`, {
+    request<Dish | undefined>(`/dishes/${op.dishId}/restock`, {
       method: 'POST',
       headers: { 'Idempotency-Key': op.idempotencyKey },
       body: JSON.stringify({ amount: op.amount, createdAt: op.createdAt }),
