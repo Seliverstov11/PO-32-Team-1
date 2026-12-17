@@ -247,6 +247,36 @@ describe('Склад, техкарты и заявки', { skip: url ? false : '
     assert.equal((await call('GET', '/stock/operations', { as: 'cashier' })).status, 403)
   })
 
+  test('блюдо дня с порциями списывает продукты, при нехватке не добавляется', async () => {
+    const category = await db.query(`SELECT category_id FROM dishes WHERE id = $1`, [dish])
+    const soup = (
+      await db.query(`INSERT INTO dishes (category_id, name, price, available_quantity) VALUES ($1, $2, 700, 0) RETURNING id`, [
+        category.rows[0].category_id,
+        'Борщ ' + tag,
+      ])
+    ).rows[0].id
+    const card = await call('PUT', '/recipes/' + soup, {
+      as: 'cook',
+      body: { batchPortions: 20, items: [{ ingredientId: ing.rice, name: 'Рис', unit: 'kg', unitCost: 1, quantity: 4000 }] },
+    })
+    assert.equal(card.body.items[0].perPortion, 200)
+    const rice = await stockOf(ing.rice)
+
+    const short = await call('POST', '/menu/today', { as: 'cook', body: { dishId: soup, stock: 50 } })
+    assert.equal(short.status, 409)
+    const inMenu = await db.query(
+      `SELECT count(*)::int AS n FROM menu_items mi JOIN menu_days md ON md.id = mi.menu_day_id WHERE mi.dish_id = $1`,
+      [soup],
+    )
+    assert.equal(inMenu.rows[0].n, 0)
+    assert.equal(await stockOf(ing.rice), rice)
+
+    const ok = await call('POST', '/menu/today', { as: 'cook', body: { dishId: soup, stock: 2 } })
+    assert.equal(ok.status, 201)
+    assert.equal(ok.body.stock, 2)
+    assert.equal(Math.round((await stockOf(ing.rice)) * 1000), Math.round((rice - 0.4) * 1000))
+  })
+
   test('продажа уменьшает только готовые порции, склад не трогает', async () => {
     await db.query(`INSERT INTO shifts (opening_cash, opened_at, open_key)
       SELECT 0, now() - interval '1 hour', gen_random_uuid() WHERE NOT EXISTS (SELECT 1 FROM shifts WHERE status = 'open')`)
@@ -263,15 +293,15 @@ describe('Склад, техкарты и заявки', { skip: url ? false : '
   test('корректировка и списание порчи с причиной, в минус уйти нельзя', async () => {
     const adj = await call('POST', '/stock/adjustments', {
       key: randomUUID(),
-      body: { reason: 'Инвентаризация', items: [{ ingredientId: ing.rice, actual: 0.8 }, { ingredientId: ing.milk, actual: 0.3 }] },
+      body: { reason: 'Инвентаризация', items: [{ ingredientId: ing.rice, actual: 0.4 }, { ingredientId: ing.milk, actual: 0.3 }] },
     })
     assert.equal(adj.status, 201)
     assert.equal(adj.body.movements.length, 1)
     assert.equal(adj.body.movements[0].quantity, -0.2)
-    assert.equal(await stockOf(ing.rice), 0.8)
+    assert.equal(await stockOf(ing.rice), 0.4)
 
     const same = await call('POST', '/stock/adjustments', {
-      body: { reason: 'Повтор', items: [{ ingredientId: ing.rice, actual: 0.8 }] },
+      body: { reason: 'Повтор', items: [{ ingredientId: ing.rice, actual: 0.4 }] },
     })
     assert.equal(same.status, 400)
 
@@ -291,7 +321,7 @@ describe('Склад, техкарты и заявки', { skip: url ? false : '
 
     const history = await call('GET', `/stock/operations?ingredientId=${ing.rice}`)
     const balances = history.body.items.flatMap((o) => o.movements.filter((m) => m.ingredientId === ing.rice))
-    assert.equal(balances[0].balanceAfter, 0.8)
+    assert.equal(balances[0].balanceAfter, 0.4)
   })
 
   test('заявка: статусы, одобрение не меняет остаток, частичное и полное поступление', async () => {

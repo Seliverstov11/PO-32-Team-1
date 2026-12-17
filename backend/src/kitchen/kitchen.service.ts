@@ -270,12 +270,29 @@ export class KitchenService {
     const today = day === businessDate()
     const dish = await this.prisma.dish.findFirst({ where: { id: dto.dishId, isActive: true } })
     if (!dish) throw new NotFoundException('Блюдо не найдено в каталоге')
+    let touched: string[] = []
     try {
-      await this.prisma.$transaction(async (tx) => {
+      touched = await this.prisma.$transaction(async (tx) => {
         await this.placeInMenu(tx, day, dish.id, user)
-        if (today && dto.stock !== undefined) {
-          await tx.dish.update({ where: { id: dish.id }, data: { availableQuantity: dto.stock } })
-        }
+        if (!today || !dto.stock) return []
+        const updated = await tx.dish.update({
+          where: { id: dish.id },
+          data: { availableQuantity: { increment: dto.stock } },
+        })
+        const op = await tx.kitchenOperation.create({
+          data: {
+            idempotencyKey: randomUUID(),
+            type: 'restock',
+            dishId: dish.id,
+            profileId: user.id,
+            amount: dto.stock,
+            applied: true,
+            resultQuantity: updated.availableQuantity,
+            resultAvailable: updated.isAvailable,
+            clientCreatedAt: new Date(),
+          },
+        })
+        return this.stock.cook(tx, dish.id, dto.stock, op.id, user)
       })
     } catch (e) {
       if (hasPrismaCode(e, 'P2002')) throw new ConflictException('Блюдо уже есть в меню на эту дату')
@@ -284,6 +301,7 @@ export class KitchenService {
     if (!today) return { id: dish.id, date: day }
     const view = await this.view(dish.id)
     await this.menuChanged([view])
+    await this.stock.broadcast(touched)
     return view
   }
 
